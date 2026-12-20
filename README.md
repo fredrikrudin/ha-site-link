@@ -205,6 +205,7 @@ It uses Home Assistant's own authenticator register, so the same code also prote
 type: custom:rsm-site-card        # status, sensors, controls and cameras
 entity: binary_sensor.rsm_cabin_online
 icon: mdi:sail-boat               # instead of the icon chosen for the site
+warning: true                     # the note about alarms, heating and frost protection
 confirm: true                     # ask before turning something on or off
 details: false                    # show connection details
 hide: []                          # entities to leave out

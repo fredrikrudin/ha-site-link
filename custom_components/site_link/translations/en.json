@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "What is this Home Assistant?",
-        "description": "Set up the main site first, then repeat this on the remote site.",
+        "description": "Set up the main site first, then repeat this on the remote site.\n\n**Don't rely on it for alarms, heating or frost protection.**",
         "menu_options": {
           "main": "Main site: monitor other sites from here",
           "remote": "Remote site: connect to my main site"

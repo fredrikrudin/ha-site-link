@@ -2,6 +2,11 @@
 
 What was done, why, and what is still unknown. Newest first.
 
+## 2026-12-20: 0.4.2
+
+**Added**
+- "Don't rely on it for alarms, heating or frost protection." on the wizard's first step, the status page, and the site and connection cards. The cards can hide it with `warning: false`. The status page shows it once, not on every card.
+
 ## 2026-12-20: 0.4.1
 
 **Added**

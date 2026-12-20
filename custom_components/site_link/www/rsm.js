@@ -13,6 +13,7 @@ const TEXT = {
     waitRemote: "Only the remote site can make the connection. It keeps trying by itself.",
     uptime: "{p}% online in the last 24 hours", uptimeSince: "{p}% online since {t}", now: "just now",
     status: "Connection", next_attempt: "Next attempt",
+    warn: "Don't rely on it for alarms, heating or frost protection.", f_warning: "Show the warning about alarms, heating and frost protection",
     cameras: "Cameras", newPicture: "New picture", taking: "Getting picture…", taken: "Taken {t}", pictureOf: "Picture from {e}", noPicture: "No picture yet",
     c_too_soon: "Wait a little before the next picture.", c_no_picture: "The camera gave no picture.", c_offline: "Offline. This is the last picture.", c_no_answer: "No answer in time.", c_other: "The picture could not be fetched.",
     cameraLocal: "Cameras can only be added at {s} itself.",
@@ -69,6 +70,7 @@ const TEXT = {
     waitRemote: "Bara fjärrplatsen kan upprätta anslutningen. Den fortsätter att försöka själv.",
     uptime: "{p} % online senaste dygnet", uptimeSince: "{p} % online sedan {t}", now: "nyss",
     status: "Anslutning", next_attempt: "Nästa försök",
+    warn: "Lita inte på den för larm, värme eller frostskydd.", f_warning: "Visa varningen om larm, värme och frostskydd",
     cameras: "Kameror", newPicture: "Ny bild", taking: "Hämtar bild…", taken: "Tagen {t}", pictureOf: "Bild från {e}", noPicture: "Ingen bild ännu",
     c_too_soon: "Vänta lite innan nästa bild.", c_no_picture: "Kameran gav ingen bild.", c_offline: "Offline. Det här är den senaste bilden.", c_no_answer: "Inget svar i tid.", c_other: "Bilden kunde inte hämtas.",
     cameraLocal: "Kameror kan bara läggas till på {s}.",
@@ -606,6 +608,8 @@ const STYLE = `
   .shot { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: var(--secondary-background-color, #eee); } .shot img { display: block; width: 100%; height: 100%; object-fit: contain; } .shot [hidden] { display: none; }
   .shot .empty { display: grid; place-items: center; height: 100%; color: var(--secondary-text-color); font-size: 14px; } .shot .empty[hidden] { display: none; }
   .under { display: flex; align-items: center; gap: 12px; margin-top: 8px; font-size: 14px; } .under .what { flex: 1; min-width: 0; } .under strong { display: block; font-weight: 500; } .under span { font-size: 12px; color: var(--secondary-text-color); } .act:disabled { opacity: .5; cursor: default; }
+  .warn { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 0 16px 14px; font-size: 13px; color: var(--secondary-text-color); } .warn ha-icon { flex: none; --mdc-icon-size: 18px; color: var(--warning-color, #b26a00); }
+  .warn.page { padding: 0 0 16px; font-size: 14px; }
   .link { flex: none; display: grid; place-items: center; width: 32px; height: 32px; color: var(--tone); }
   rsm-live { display: inline; } .dot { display: inline-block; width: 8px; height: 8px; margin-inline-end: 6px; border-radius: 50%; background: var(--success-color, #2e7d32); animation: rsm-pulse 2s infinite; } .dot[hidden] { display: none; }
   @keyframes rsm-pulse { 50% { opacity: .35; } } rsm-connection { display: block; } .facts.plain { border-top: 0; padding-bottom: 12px; } .act[hidden] { display: none; } .actions:not(:has(:not([hidden]))) { display: none; }
@@ -682,6 +686,10 @@ class RsmCard extends HTMLElement {
         h("div", { class: "sub" }, this._live)),
       symbol(hass, site.online));
   }
+  warning() {
+    if (this._config.warning === false) return null;
+    return h("p", { class: "warn" }, h("ha-icon", { icon: "mdi:alert-outline" }), h("span", {}, t(this._hass, "warn")));
+  }
   connection(site) {
     this._connection ||= document.createElement("rsm-connection");
     return this._connection.follow(this._hass, site.online);
@@ -702,6 +710,7 @@ class RsmSiteCard extends RsmCard {
     { name: "confirm", default: true, selector: { boolean: {} } },
     { name: "details", selector: { boolean: {} } },
     { name: "hide", selector: { entity: { multiple: true, filter: { integration: "site_link" } } } },
+    { name: "warning", default: true, selector: { boolean: {} } },
   ];
   getCardSize() {
     return 5;
@@ -717,6 +726,7 @@ class RsmSiteCard extends RsmCard {
       site.cameras.length > 0 && [h("h3", {}, t(hass, "cameras")), h("div", { class: "cameras" }, site.cameras.map((item) => this.camera(item)))],
       this._config.details && site.online.attributes.status === "offline" && h("div", { class: "note" }, t(hass, "waitRemote")),
       this.edit && h("div", { class: "actions" }, h("button", { class: "act", "data-key": "edit", onclick: () => this.edit() }, t(hass, "edit"))),
+      this.warning(),
       this._config.details && timeline(hass, site.online.entity_id),
       this._config.details && h("dl", { class: "facts" }, site.details.filter((item) => item.state.state !== "unknown").flatMap((item) => [
         h("dt", {}, t(hass, DETAILS[detailKey(item)] || item.name)), h("dd", {}, this.text(item))])));
@@ -802,12 +812,12 @@ class RsmSiteMiniCard extends RsmCard {
 
 class RsmConnectionCard extends RsmCard {
   fullStatus = true;
-  static extraFields = [];
+  static extraFields = [{ name: "warning", default: true, selector: { boolean: {} } }];
   getCardSize() {
     return 3;
   }
   build(site) {
-    return h("ha-card", {}, this.header(site), this.connection(site), this._config.timeline !== false && timeline(this._hass, site.online.entity_id));
+    return h("ha-card", {}, this.header(site), this.connection(site), this._config.timeline !== false && timeline(this._hass, site.online.entity_id), this.warning());
   }
 }
 TEXT.en.f_show = "Values to show";
@@ -855,7 +865,7 @@ class RsmPanel extends HTMLElement {
   _test(id) {
     if (!this._tests.has(id)) {
       const card = document.createElement("rsm-connection-card");
-      card.setConfig({ entity: id, timeline: false, name: t(this._hass, "connectionTo", { s: readSite(this._hass, id)?.name }) });
+      card.setConfig({ entity: id, timeline: false, warning: false, name: t(this._hass, "connectionTo", { s: readSite(this._hass, id)?.name }) });
       this._tests.set(id, card);
     }
     const card = this._tests.get(id);
@@ -881,12 +891,13 @@ class RsmPanel extends HTMLElement {
     for (const id of main) {
       if (this._cards.has(id)) continue;
       const card = document.createElement("rsm-site-card");
-      card.setConfig({ entity: id, details: true });
+      card.setConfig({ entity: id, details: true, warning: false });
       card.edit = () => this._edit(id, true);
       this._cards.set(id, card);
     }
     const online = main.filter((id) => hass.states[id].state === "on").length;
     this._main.replaceChildren(
+      h("p", { class: "warn page" }, h("ha-icon", { icon: "mdi:alert-outline" }), h("span", {}, t(hass, "warn"))),
       h("div", { class: "bar" },
         h("h2", {}, main.length ? t(hass, "summary", { n: online, m: main.length }) : remote.length ? t(hass, "main") : t(hass, "noSites")),
         main.length + remote.length > 0 && h("button", { class: "act", id: "tests", "aria-pressed": String(this._showTests), onclick: () => this._toggleTests() }, t(hass, this._showTests ? "hideTest" : "showTest")),

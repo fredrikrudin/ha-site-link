@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Vad är den här Home Assistant?",
-        "description": "Börja med huvudplatsen och gör sedan samma sak på fjärrplatsen.",
+        "description": "Börja med huvudplatsen och gör sedan samma sak på fjärrplatsen.\n\n**Lita inte på den för larm, värme eller frostskydd.**",
         "menu_options": {
           "main": "Huvudplats: övervaka andra platser härifrån",
           "remote": "Fjärrplats: anslut till min huvudplats"
