@@ -6,7 +6,10 @@
         "description": "Set up the main site first, then repeat this on the remote site.\n\n**Don't rely on it for alarms, heating or frost protection.**",
         "menu_options": {
           "main": "Main site: monitor other sites from here",
-          "remote": "Remote site: connect to my main site"
+          "remote": "Remote site: connect to my main site",
+          "main_package": "Main site: make a pairing file (USB stick, OneDrive …)",
+          "remote_package": "Remote site: import a pairing file",
+          "withdraw": "Main site: withdraw unused pairing files"
         }
       },
       "main": {
@@ -66,6 +69,32 @@
           "approver": "Whose code to accept",
           "code": "Code from the app, to test it now"
         }
+      },
+      "main_package": {
+        "title": "Make a pairing file",
+        "description": "The file lets a remote site pair with this main site at **{url}**, without anyone being here.\n\nIt holds no secret that works alone, so it can be kept on a USB stick, in OneDrive or sent by e-mail. Pairing also needs a code from the authenticator app of the user you choose here. This main site checks the code.\n\nOnly administrators with an authenticator app turned on (Profile > Security) can be chosen.\n\nA code from the same app is needed now, to make the file, and again at the remote site, to import it.",
+        "data": {
+          "approver": "Whose code is needed",
+          "days": "Valid for days",
+          "code": "Code from that user's authenticator app"
+        }
+      },
+      "package_ready": {
+        "title": "Download the pairing file",
+        "description": "**Download:** {link}. The link works for {minutes} minutes.\n\nSave it where you like. On the remote site, choose *Remote site: import a pairing file*, and enter a code from **{approver}**'s authenticator app.\n\nThe file works once, until {expires}. You can withdraw it from this menu."
+      },
+      "withdraw": {
+        "title": "Withdraw pairing files",
+        "description": "{count} pairing files have not been used. After this, none of them can be used, wherever they are kept."
+      },
+      "remote_package": {
+        "title": "Import a pairing file",
+        "description": "Choose the file from the main site, and enter a code from the authenticator app named when it was made. The main site checks the code.",
+        "data": {
+          "file": "Pairing file",
+          "name": "Name of this site",
+          "code": "Code from the authenticator app"
+        }
       }
     },
     "progress": {
@@ -79,7 +108,18 @@
       "not_the_same_site": "Your main site didn't answer at this address.",
       "locked": "Too many wrong codes. Try again later.",
       "manage_off": "This user has no authenticator app turned on.",
-      "wrong_app_code": "That code is not right, or was already used. Wait for the next one. If it keeps failing, check the clock on this Home Assistant."
+      "wrong_app_code": "That code is not right, or was already used. Wait for the next one. If it keeps failing, check the clock on this Home Assistant.",
+      "not_a_package": "This is not a pairing file from Remote Site Monitor.",
+      "package_version": "The file was made by another version. Make a new one on the main site.",
+      "package_expired": "The file has expired. Make a new one on the main site.",
+      "package_wrong_code": "The main site did not accept the code. Wait for the next one and try again.",
+      "package_locked": "Too many wrong codes. Try again later.",
+      "package_manage_off": "The user named in the file no longer has an authenticator app, or is not an administrator.",
+      "package_unknown": "The main site refused the file.",
+      "package_cannot_connect": "Couldn't reach the main site at the address in the file.",
+      "package_other_site": "Another server answers at the address in the file. It is not accepted as your main site.",
+      "package_same_site": "The file was made on this Home Assistant. Import it on the remote site.",
+      "package_used": "The file was already used, withdrawn, or has expired."
     },
     "abort": {
       "no_url": "This Home Assistant has no address that can be reached. Turn on remote access or set an address under Settings > System > Network.",
@@ -90,7 +130,10 @@
       "rejected": "The main site didn't approve the pairing, or the time ran out.",
       "paired_again": "The sites were paired again. The existing connection is used.",
       "nothing_to_change": "The address is set on the remote site. There is nothing to change here.",
-      "reconfigure_successful": "The address was changed."
+      "reconfigure_successful": "The address was changed.",
+      "no_approver": "No administrator has an authenticator app. Turn it on under Profile > Security, then try again.",
+      "package_made": "The pairing file is ready. Keep it until the remote site is paired.",
+      "withdrawn": "The pairing files were withdrawn."
     }
   },
   "entity": {

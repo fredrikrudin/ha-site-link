@@ -621,6 +621,102 @@ async def check_camera(main: Server, remote: Server) -> None:
     print("ok  a camera that is no longer shared is gone, with its picture")
 
 
+async def setup_mfa(server: Server) -> str:
+    """Turn on the authenticator app for the test user, and return its secret."""
+    async with server.http.ws_connect(f"{server.url}/api/websocket") as ws:
+        await ws.receive_json()
+        await ws.send_json({"type": "auth", "access_token": server.token})
+        await ws.receive_json()
+        await ws.send_json({"id": 1, "type": "auth/setup_mfa", "mfa_module_id": "totp"})
+        step = (await ws.receive_json())["result"]
+        secret = step["description_placeholders"]["code"]
+        await ws.send_json(
+            {
+                "id": 2,
+                "type": "auth/setup_mfa",
+                "flow_id": step["flow_id"],
+                "user_input": {"code": totp(secret)},
+            }
+        )
+        assert (await ws.receive_json())["result"]["type"] == "create_entry"
+    return secret
+
+
+async def check_package(main: Server, remote: Server, online: str) -> None:
+    """Pair with a file instead of being at both sites."""
+
+    async def make() -> bytes:
+        step = await main.flow()
+        assert "main_package" in step["menu_options"], step
+        step = await main.flow({"next_step_id": "main_package"}, step["flow_id"])
+        if step["type"] == "abort":
+            return step["reason"].encode()
+        user = step["data_schema"][0]["selector"]["select"]["options"][0]["value"]
+        wrong = {"approver": user, "days": 7, "code": "000000"}
+        step = await main.flow(wrong, step["flow_id"])
+        assert step["errors"] == {"code": "wrong_app_code"}, step
+        right = {**wrong, "code": await next_code(main.secret)}
+        step = await main.flow(right, step["flow_id"])
+        link = step["description_placeholders"]["link"].split('"')[1]
+        async with main.http.get(main.url + link) as r:  # no login needed
+            assert r.status == 200 and "attachment" in r.headers["Content-Disposition"]
+            data = await r.read()
+        assert (await main.flow({}, step["flow_id"]))["reason"] == "package_made"
+        return data
+
+    async def use(data: bytes, code: str) -> dict:
+        form = aiohttp.FormData()
+        form.add_field("file", data, filename="remote-site-home.rsm")
+        async with remote.http.post(
+            f"{remote.url}/api/file_upload",
+            data=form,
+            headers={"Authorization": f"Bearer {remote.token}"},
+        ) as r:
+            file_id = (await r.json())["file_id"]
+        step = await remote.flow()
+        step = await remote.flow({"next_step_id": "remote_package"}, step["flow_id"])
+        data = {"file": file_id, "name": "Cabin", "code": code}
+        return await remote.flow(data, step["flow_id"])
+
+    assert await make() == b"no_approver"
+    secret = main.secret = await setup_mfa(main)
+    package = await make()
+    content = json.loads(package)
+    assert set(content) == {
+        "format", "version", "main", "url", "key", "package", "approver", "expires",
+    }, content  # fmt: skip
+    identity = json.loads((main.dir / ".storage/site_link.identity").read_text())
+    assert identity["data"]["private_key"] not in package.decode()
+    print("ok  pairing file made with a code, and without secrets that work alone")
+
+    step = await use(package, "000000")
+    assert step["errors"] == {"code": "package_wrong_code"}, step
+    step = await use(b"not a package", "000000")
+    assert step["errors"] == {"file": "not_a_package"}, step
+    forged = json.dumps({**content, "key": "ab" * 32}).encode()
+    step = await use(forged, await next_code(secret))
+    assert step["errors"] == {"base": "package_other_site"}, step
+    step = await use(package, await next_code(secret))
+    assert step["step_id"] == "share", step
+    step = await remote.flow(SHARE, step["flow_id"])
+    step = await remote.flow({"approver": "off"}, step["flow_id"])
+    assert step["type"] == "create_entry", step
+    await main.wait_state(online, "on", 10)
+    assert await main.state("sensor.rsm_cabin_indoor") == "8.4"
+    assert not await main.issues()
+    print("ok  wrong code and another server refused, then paired with the file")
+
+    step = await use(package, await next_code(secret))
+    assert step["errors"] == {"base": "package_used"}, step
+    unused = await make()
+    step = await main.flow()
+    step = await main.flow({"next_step_id": "withdraw"}, step["flow_id"])
+    assert (await main.flow({}, step["flow_id"]))["reason"] == "withdrawn"
+    step = await use(unused, await next_code(secret))
+    assert step["errors"] == {"base": "package_used"}, step
+    print("ok  a used or withdrawn file can't be used again")
+
+
 async def check_reconnect(main: Server, remote: Server, online: str) -> None:
     entry = {"config_entry_id": (await remote.entries())[0]["entry_id"]}
     main_entry = {"config_entry_id": (await main.entries())[0]["entry_id"]}
@@ -782,6 +878,8 @@ async def scenario(main: Server, remote: Server) -> None:
     await main.wait_state(online, "off", 10)
     assert await main.issues() == ["site_left"]
     print("ok  removed on the remote site, main site shows a repair")
+
+    await check_package(main, remote, online)
 
     for server in (main, remote):
         log = (server.dir / "e2e.log").read_text()

@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping
+import json
 from typing import Any
 
 import voluptuous as vol
 
 from homeassistant.components import persistent_notification
+from homeassistant.components.file_upload import process_uploaded_file
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
@@ -21,7 +23,12 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.selector import (
     EntitySelector,
     EntitySelectorConfig,
+    FileSelector,
+    FileSelectorConfig,
     IconSelector,
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
     QrCodeSelector,
     QrCodeSelectorConfig,
     QrErrorCorrectionLevel,
@@ -35,6 +42,7 @@ from homeassistant.util import dt as dt_util
 from .channel import ChannelError
 from .check import own_url
 from .client import (
+    ConnectError,
     InvalidUrl,
     Revoked,
     async_say_goodbye,
@@ -51,8 +59,12 @@ from .const import (
     CONTROL_DOMAINS,
     DEFAULT_ICON,
     DOMAIN,
+    DOWNLOAD_TIME,
     HANDSHAKE_TIMEOUT,
+    MAX_PACKAGE_DAYS,
     NAME,
+    PACKAGE_DAYS,
+    PACKAGE_FORMAT,
     PAIRING_WINDOW,
     PROTOCOL_VERSION,
     ROLE_MAIN,
@@ -64,6 +76,50 @@ from .mfa import async_approvers
 from .share import clean_options
 
 OFF = "off"
+
+
+class InvalidPackage(Exception):
+    """The file is not a usable package. The text is a translation key."""
+
+
+def _read_upload(hass: HomeAssistant, file_id: str) -> bytes:
+    """Read an uploaded file. Runs in the executor."""
+    try:
+        with process_uploaded_file(hass, file_id) as path:
+            if path.stat().st_size > 10_000:
+                raise InvalidPackage("not_a_package")
+            return path.read_bytes()
+    except (OSError, ValueError) as err:
+        raise InvalidPackage("not_a_package") from err
+
+
+def read_package(raw: bytes) -> dict[str, Any]:
+    """Check a package file, and return what is needed from it."""
+    try:
+        data = json.loads(raw)
+    except ValueError as err:
+        raise InvalidPackage("not_a_package") from err
+    if not isinstance(data, dict) or data.get("format") != PACKAGE_FORMAT:
+        raise InvalidPackage("not_a_package")
+    if data.get("version") != PROTOCOL_VERSION:
+        raise InvalidPackage("package_version")
+    try:
+        key, package_id = str(data["key"]), str(data["package"])
+        bytes.fromhex(key)
+        if len(key) != 64 or not (16 <= len(package_id) <= 64):
+            raise ValueError
+        url = normalize_url(str(data["url"]))
+        expires = dt_util.parse_datetime(str(data["expires"]))
+    except (KeyError, ValueError, InvalidUrl) as err:
+        raise InvalidPackage("not_a_package") from err
+    if not expires or expires < dt_util.utcnow():
+        raise InvalidPackage("package_expired")
+    return {
+        "key": key,
+        "package": package_id,
+        "url": url,
+        "main": str(data.get("main", ""))[:40],
+    }
 
 
 def share_schema(hass: HomeAssistant, options: Mapping[str, Any]) -> vol.Schema:
@@ -214,6 +270,7 @@ class SiteLinkConfigFlow(ConfigFlow, domain=DOMAIN):
     _error: str | None = None
     _unsaved: dict[str, Any] | None = None
     _options: dict[str, Any]
+    _package: tuple[str, dict[str, Any]]
 
     @staticmethod
     @callback
@@ -228,7 +285,179 @@ class SiteLinkConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Choose what this Home Assistant is."""
         self._hub = await async_get_hub(self.hass)
-        return self.async_show_menu(step_id="user", menu_options=["main", "remote"])
+        options = ["main", "main_package", "remote", "remote_package"]
+        if self._hub.packages:
+            options.append("withdraw")
+        return self.async_show_menu(step_id="user", menu_options=options)
+
+    # ---- Package: pair with a file ----
+
+    async def async_step_main_package(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Make a package that a remote site can import."""
+        approvers = await async_approvers(self.hass)
+        if not approvers:
+            return self.async_abort(reason="no_approver")
+        if not (url := own_url(self.hass)):
+            return self.async_abort(reason="no_url")
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            user = user_input[CONF_APPROVER]
+            # The person who will approve the import also approves the export.
+            if error := await self._hub.checker.async_check(
+                user, user_input.get(CONF_CODE, "")
+            ):
+                errors[CONF_CODE] = "wrong_app_code" if error == "wrong_code" else error
+        if user_input is not None and not errors:
+            link, content = self._hub.make_package(
+                url, user, approvers[user], int(user_input["days"])
+            )
+            self._package = (link, content)
+            return await self.async_step_package_ready()
+        options = [SelectOptionDict(value=k, label=v) for k, v in approvers.items()]
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    CONF_APPROVER, default=next(iter(approvers))
+                ): SelectSelector(
+                    SelectSelectorConfig(options=options, mode=SelectSelectorMode.LIST)
+                ),
+                vol.Required("days", default=PACKAGE_DAYS): NumberSelector(
+                    NumberSelectorConfig(
+                        min=1, max=MAX_PACKAGE_DAYS, mode=NumberSelectorMode.BOX
+                    )
+                ),
+                vol.Required(CONF_CODE): str,
+            }
+        )
+        return self.async_show_form(
+            step_id="main_package",
+            data_schema=self.add_suggested_values_to_schema(
+                schema, {k: v for k, v in (user_input or {}).items() if k != CONF_CODE}
+            ),
+            errors=errors,
+            description_placeholders={"url": url},
+            last_step=False,
+        )
+
+    async def async_step_package_ready(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show where to download the package."""
+        link, content = self._package
+        if user_input is not None:
+            return self.async_abort(reason="package_made")
+        expires = dt_util.as_local(dt_util.parse_datetime(content["expires"]))
+        return self.async_show_form(
+            step_id="package_ready",
+            description_placeholders={
+                # A plain link would be opened inside Home Assistant, not downloaded.
+                "link": (
+                    f'<a href="{link}" download="{content["file"]}" target="_blank" '
+                    f'rel="noopener">{content["file"]}</a>'
+                ),
+                "approver": content["approver"],
+                "expires": expires.strftime("%Y-%m-%d %H:%M"),
+                "minutes": str(DOWNLOAD_TIME // 60),
+            },
+        )
+
+    async def async_step_withdraw(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Make every package that was not used unusable."""
+        if user_input is not None:
+            self._hub.withdraw_packages()
+            return self.async_abort(reason="withdrawn")
+        return self.async_show_form(
+            step_id="withdraw",
+            description_placeholders={"count": str(len(self._hub.packages))},
+        )
+
+    async def async_step_package(
+        self, discovery_info: dict[str, Any]
+    ) -> ConfigFlowResult:
+        """Save a site that was paired with a package."""
+        key, name = discovery_info["key"], discovery_info["name"]
+        self._notify(name)
+        if entry := await self.async_set_unique_id(f"{ROLE_MAIN}_{key}"):
+            self.hass.config_entries.async_update_entry(entry, title=name)
+            await self.hass.config_entries.async_reload(entry.entry_id)
+            return self.async_abort(reason="paired_again")
+        return self.async_create_entry(
+            title=name, data={CONF_ROLE: ROLE_MAIN, CONF_PEER_KEY: key}
+        )
+
+    async def async_step_remote_package(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Import a package from the main site."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            self._site_name = clean_name(user_input[CONF_NAME])
+            try:
+                package = read_package(
+                    await self.hass.async_add_executor_job(
+                        _read_upload, self.hass, user_input["file"]
+                    )
+                )
+            except InvalidPackage as err:
+                errors["file"] = str(err)
+            else:
+                if error := await self._async_import(package, user_input[CONF_CODE]):
+                    errors[
+                        "base" if error not in ("wrong_code", "locked") else CONF_CODE
+                    ] = f"package_{error}"
+                else:
+                    return await self.async_step_finish()
+        schema = vol.Schema(
+            {
+                vol.Required("file"): FileSelector(
+                    FileSelectorConfig(accept=".rsm,.json,application/json")
+                ),
+                vol.Required(CONF_NAME, default=self.hass.config.location_name): str,
+                vol.Required(CONF_CODE): str,
+            }
+        )
+        return self.async_show_form(
+            step_id="remote_package",
+            data_schema=schema,
+            errors=errors,
+            last_step=False,
+        )
+
+    async def _async_import(self, package: dict[str, Any], code: str) -> str | None:
+        """Pair with the main site named in a package. Returns why not, or None."""
+        if package["key"] == self._hub.public:
+            return "same_site"
+        try:
+            # The main site's key comes from the file, so only it is accepted.
+            async with open_channel(
+                self.hass, self._hub, package["url"], package["key"]
+            ) as channel:
+                await channel.send(
+                    "package_pair",
+                    package=package["package"],
+                    code=code,
+                    name=self._site_name,
+                    version=PROTOCOL_VERSION,
+                )
+                async with asyncio.timeout(HANDSHAKE_TIMEOUT * 2):
+                    answer = await channel.receive()
+                if answer["type"] != "paired":
+                    reason = answer.get("reason")
+                    known = ("wrong_code", "locked", "manage_off", "used")
+                    return reason if reason in known else "unknown"
+                await channel.send("ack")
+        except ConnectError:
+            return "cannot_connect"
+        except (ChannelError, TimeoutError):
+            return "other_site"
+        self._url = package["url"]
+        self._main_key = package["key"]
+        self._main_name = clean_name(answer.get("name") or package["main"])
+        return None
 
     # ---- Main site ----
 

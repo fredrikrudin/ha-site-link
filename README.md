@@ -2,7 +2,7 @@
 
 Follow a remote Home Assistant (a cabin, a boat, a caravan) from your main one, and control the lights, switches and plugs you approve.
 
-> **0.4.0, a prototype.** Tested between two local Home Assistant 2026.12 servers, not yet through Nabu Casa. Don't rely on it for alarms, heating or frost protection.
+> **0.5.0, a prototype.** Tested between two local Home Assistant 2026.12 servers, not yet through Nabu Casa. Don't rely on it for alarms, heating or frost protection.
 
 Only the main site must be reachable, for example through Nabu Casa. The remote site connects out over port 443, so it needs no open ports, VPN or subscription.
 
@@ -161,6 +161,25 @@ Settings > Devices & services > Add integration > **Remote Site Monitor**. Start
 The pictures show a local test address. Yours will be your Nabu Casa address.
 
 Reload the browser once after pairing, so that it finds the cards.
+
+## Pair with a file instead
+
+If nobody can be at both sites at once, the main site can make a pairing file. Take it to the remote site on a USB stick, keep it in OneDrive, or send it by e-mail.
+
+1. **Main site:** Add integration > Remote Site Monitor > *Main site: make a pairing file*. Choose whose authenticator app must approve it, how many days it is valid (1 to 30), and enter a code from that app. Download the file.
+2. **Remote site:** Add integration > Remote Site Monitor > *Remote site: import a pairing file*. Choose the file, and enter a new code from the same app. The main site checks it.
+3. Choose what to share, as when pairing with a code.
+
+![Making a pairing file on the main site](docs/package.png)
+
+Why the file can be stored anywhere:
+
+- **It holds nothing that works alone:** the main site's address, its public key, a package number, the approver's name and when it expires. No passwords, private keys or tokens.
+- **A code is needed twice**, from the same authenticator app: to make the file and to use it. The main site checks both.
+- **It works once.** It expires after the days you chose, five wrong codes make it unusable, and *Main site: withdraw unused pairing files* stops all of them at once.
+- **It is safer than pairing with a code.** The file carries the main site's key, so the remote site accepts only your real main site, even if someone took over its address.
+
+The approver must be an administrator on the main site with an authenticator app turned on. Every use with a wrong code is shown as a notification on the main site.
 
 ## Entities
 

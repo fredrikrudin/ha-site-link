@@ -12,6 +12,7 @@
   "dependencies": [
     "auth",
     "camera",
+    "file_upload",
     "frontend",
     "http",
     "panel_custom",
@@ -24,5 +25,5 @@
   "requirements": [
     "noiseprotocol==0.3.1"
   ],
-  "version": "0.4.2"
+  "version": "0.5.0"
 }

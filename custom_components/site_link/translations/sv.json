@@ -6,7 +6,10 @@
         "description": "Börja med huvudplatsen och gör sedan samma sak på fjärrplatsen.\n\n**Lita inte på den för larm, värme eller frostskydd.**",
         "menu_options": {
           "main": "Huvudplats: övervaka andra platser härifrån",
-          "remote": "Fjärrplats: anslut till min huvudplats"
+          "remote": "Fjärrplats: anslut till min huvudplats",
+          "main_package": "Huvudplats: skapa en parkopplingsfil (USB-minne, OneDrive …)",
+          "remote_package": "Fjärrplats: importera en parkopplingsfil",
+          "withdraw": "Huvudplats: dra tillbaka oanvända parkopplingsfiler"
         }
       },
       "main": {
@@ -66,6 +69,32 @@
           "approver": "Vems kod som godtas",
           "code": "Kod från appen, för att testa den nu"
         }
+      },
+      "main_package": {
+        "title": "Skapa en parkopplingsfil",
+        "description": "Med filen kan en fjärrplats parkopplas med den här huvudplatsen på **{url}**, utan att någon är här.\n\nDen innehåller ingen hemlighet som fungerar ensam, så den kan ligga på ett USB-minne, i OneDrive eller skickas med e-post. För att parkoppla krävs också en kod från autentiseringsappen för den användare du väljer här. Den här huvudplatsen kontrollerar koden.\n\nBara administratörer som har slagit på en autentiseringsapp (Profil > Säkerhet) kan väljas.\n\nEn kod från samma app krävs nu, för att skapa filen, och igen på fjärrplatsen, för att importera den.",
+        "data": {
+          "approver": "Vems kod som krävs",
+          "days": "Giltig i antal dagar",
+          "code": "Kod från användarens autentiseringsapp"
+        }
+      },
+      "package_ready": {
+        "title": "Ladda ner parkopplingsfilen",
+        "description": "**Ladda ner:** {link}. Länken fungerar i {minutes} minuter.\n\nSpara den där du vill. Välj *Fjärrplats: importera en parkopplingsfil* på fjärrplatsen och ange en kod från **{approver}**s autentiseringsapp.\n\nFilen fungerar en gång, till {expires}. Du kan dra tillbaka den från den här menyn."
+      },
+      "withdraw": {
+        "title": "Dra tillbaka parkopplingsfiler",
+        "description": "{count} parkopplingsfiler har inte använts. Efter detta kan ingen av dem användas, var de än finns."
+      },
+      "remote_package": {
+        "title": "Importera en parkopplingsfil",
+        "description": "Välj filen från huvudplatsen och ange en kod från den autentiseringsapp som angavs när den skapades. Huvudplatsen kontrollerar koden.",
+        "data": {
+          "file": "Parkopplingsfil",
+          "name": "Namn på den här platsen",
+          "code": "Kod från autentiseringsappen"
+        }
       }
     },
     "progress": {
@@ -79,7 +108,18 @@
       "not_the_same_site": "Din huvudplats svarade inte på den här adressen.",
       "locked": "För många felaktiga koder. Försök igen senare.",
       "manage_off": "Användaren har ingen autentiseringsapp påslagen.",
-      "wrong_app_code": "Koden stämmer inte eller är redan använd. Vänta på nästa. Om det fortsätter, kontrollera klockan i den här Home Assistant."
+      "wrong_app_code": "Koden stämmer inte eller är redan använd. Vänta på nästa. Om det fortsätter, kontrollera klockan i den här Home Assistant.",
+      "not_a_package": "Det här är inte en parkopplingsfil från Remote Site Monitor.",
+      "package_version": "Filen skapades av en annan version. Skapa en ny på huvudplatsen.",
+      "package_expired": "Filen har gått ut. Skapa en ny på huvudplatsen.",
+      "package_wrong_code": "Huvudplatsen godtog inte koden. Vänta på nästa och försök igen.",
+      "package_locked": "För många felaktiga koder. Försök igen senare.",
+      "package_manage_off": "Användaren som anges i filen har inte längre någon autentiseringsapp, eller är inte administratör.",
+      "package_unknown": "Huvudplatsen avvisade filen.",
+      "package_cannot_connect": "Huvudplatsen kunde inte nås på adressen i filen.",
+      "package_other_site": "En annan server svarar på adressen i filen. Den godtas inte som din huvudplats.",
+      "package_same_site": "Filen skapades i den här Home Assistant. Importera den på fjärrplatsen.",
+      "package_used": "Filen har redan använts, dragits tillbaka eller gått ut."
     },
     "abort": {
       "no_url": "Den här Home Assistant har ingen adress som går att nå. Slå på fjärråtkomst eller ange en adress under Inställningar > System > Nätverk.",
@@ -90,7 +130,10 @@
       "rejected": "Huvudplatsen godkände inte parkopplingen, eller så gick tiden ut.",
       "paired_again": "Platserna parkopplades igen. Den befintliga anslutningen används.",
       "nothing_to_change": "Adressen ställs in på fjärrplatsen. Det finns inget att ändra här.",
-      "reconfigure_successful": "Adressen ändrades."
+      "reconfigure_successful": "Adressen ändrades.",
+      "no_approver": "Ingen administratör har en autentiseringsapp. Slå på den under Profil > Säkerhet och försök igen.",
+      "package_made": "Parkopplingsfilen är klar. Spara den tills fjärrplatsen är parkopplad.",
+      "withdrawn": "Parkopplingsfilerna drogs tillbaka."
     }
   },
   "entity": {

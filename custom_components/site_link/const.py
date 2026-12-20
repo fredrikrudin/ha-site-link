@@ -27,6 +27,11 @@ DEFAULT_ICON = "mdi:cabin-a-frame"
 PROTOCOL_VERSION = 1
 PATH_PAIR = "/api/site_link/pair"
 PATH_CONNECT = "/api/site_link/connect"
+PATH_PACKAGE = "/api/site_link/package"
+
+PACKAGE_FORMAT = "remote-site-monitor"
+PACKAGE_DAYS, MAX_PACKAGE_DAYS = 7, 30
+DOWNLOAD_TIME = 600  # seconds the download link works
 
 PAIRING_WINDOW = 300  # seconds the pairing endpoint stays open
 MAX_CODE_ATTEMPTS = 5

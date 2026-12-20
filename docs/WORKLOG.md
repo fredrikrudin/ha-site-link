@@ -2,6 +2,25 @@
 
 What was done, why, and what is still unknown. Newest first.
 
+## 2026-12-20: 0.5.0
+
+**Added**
+- Pairing with a file, for sites where nobody can be at both ends at once. The main site makes a file, and the remote site imports it.
+- A code from the approver's authenticator app is needed both to make the file and to import it. The main site checks both.
+- Withdrawing every unused file at once.
+
+**Decided**
+- The file is not encrypted. There is no second secret to encrypt it with that would not be on the same stick. Instead it holds nothing that works alone, so it can be kept on a USB stick, in OneDrive or in an e-mail.
+- The file carries the main site's public key, so the remote site accepts only that main site. Pairing with a code instead trusts the certificate the first time.
+- One file pairs one site, and five wrong codes make it unusable.
+
+**Found and fixed while testing**
+- A file that was already used gave a vague message instead of saying so.
+- A normal link in the wizard was opened inside Home Assistant instead of downloading. It is now a download link that opens in a new tab, checked in a browser.
+
+**Tested**
+- `tests/e2e.py`: the whole route between two servers. Made with a wrong and a right code, downloaded without login, refused with a wrong code, a broken file, and a forged key, then paired. Used again and withdrawn, both refused.
+
 ## 2026-12-20: 0.4.2
 
 **Added**
@@ -122,6 +141,7 @@ What was done, why, and what is still unknown. Newest first.
 - [ ] Run through Nabu Casa for several days. Note disconnects, the source address and how fast an outage is noticed.
 - [ ] Test the wizard and the cards in the mobile apps.
 - [ ] Consider live video with WebRTC. Check if the remote site can use the relay in the main site's Nabu Casa subscription.
+- [ ] A dashboard button that makes a pairing file. It must still ask for a code.
 - [ ] Watch for "OSError exception in shielded future" in the log of a remote site. It was seen once in three runs, with no visible effect. It looks like an address lookup in the aiohttp library that was cancelled, but the cause is not confirmed.
 - [ ] Try pictures from real cameras, and over 4G. So far only a picture file has been used as a camera.
 - [ ] Check what the test says when the main site is offline in Nabu Casa. The text for that is based on how the connection is expected to fail.

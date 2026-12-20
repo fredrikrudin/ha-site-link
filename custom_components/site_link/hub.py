@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from http import HTTPStatus
 from itertools import count
+import json
 import logging
 import secrets
 import time
@@ -15,6 +16,7 @@ from typing import Any
 
 from aiohttp import web
 
+from homeassistant.components import persistent_notification
 from homeassistant.components.http import KEY_HASS, HomeAssistantView
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
@@ -22,7 +24,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.singleton import singleton
 from homeassistant.helpers.storage import Store
-from homeassistant.util import dt as dt_util
+from homeassistant.util import dt as dt_util, slugify
 from homeassistant.util.hass_dict import HassKey
 
 from .channel import ChannelError, SecureChannel, handshake, new_private_key, public_key
@@ -31,6 +33,7 @@ from .const import (
     CONF_PEER_KEY,
     CONF_ROLE,
     DOMAIN,
+    DOWNLOAD_TIME,
     HANDSHAKE_TIMEOUT,
     MANAGE_TIMEOUT,
     MAX_CATALOG,
@@ -40,8 +43,11 @@ from .const import (
     MAX_PAIR_SESSIONS,
     MAX_PAUSE_HOURS,
     MAX_PICTURE,
+    NAME,
+    PACKAGE_FORMAT,
     PAIRING_WINDOW,
     PATH_CONNECT,
+    PATH_PACKAGE,
     PATH_PAIR,
     PENDING_GRACE,
     PICTURE_AGE,
@@ -436,11 +442,130 @@ class Hub:
         self.handshakes = 0
         self.checker = CodeChecker(hass)
         self.seen: dict[str, float] = {}
+        self.packages: dict[str, dict[str, Any]] = {}
+        self._downloads: dict[str, tuple[float, str, bytes]] = {}
+        self._package_store: Store[dict[str, dict[str, Any]]] = Store(
+            hass, 1, f"{DOMAIN}.packages", private=True
+        )
         self._seen_store: Store[dict[str, float]] = Store(hass, 1, f"{DOMAIN}.seen")
 
     async def async_load(self) -> None:
         """Load when each site was last seen."""
         self.seen = await self._seen_store.async_load() or {}
+        self.packages = await self._package_store.async_load() or {}
+        self._prune_packages()
+
+    # ---- Packages: pairing with a file instead of being at both sites ----
+
+    def _prune_packages(self) -> None:
+        now = time.time()
+        for package_id in [i for i, p in self.packages.items() if p["expires"] < now]:
+            del self.packages[package_id]
+            self._save_packages()
+
+    def _save_packages(self) -> None:
+        self._package_store.async_delay_save(lambda: self.packages, 1)
+
+    @property
+    def is_open(self) -> bool:
+        """Return if anything may connect: a paired site, or one with a package."""
+        self._prune_packages()
+        return self.accepting or bool(self.packages)
+
+    def make_package(
+        self, url: str, approver: str, approver_name: str, days: int
+    ) -> tuple[str, dict[str, Any]]:
+        """Make a package, and return a download link and its content.
+
+        The file holds nothing that works alone. The main site keeps the rest,
+        and pairing also needs a code from the approver's authenticator app.
+        """
+        package_id = secrets.token_hex(16)
+        expires = time.time() + days * 86400
+        self.packages[package_id] = {
+            "approver": approver,
+            "expires": expires,
+            "made": time.time(),
+            "attempts": 0,
+        }
+        self._save_packages()
+        content = {
+            "format": PACKAGE_FORMAT,
+            "version": PROTOCOL_VERSION,
+            "main": self.hass.config.location_name,
+            "url": url,
+            "key": self.public,
+            "package": package_id,
+            "approver": approver_name,
+            "expires": dt_util.utc_from_timestamp(expires).isoformat(),
+        }
+        token = secrets.token_urlsafe(24)
+        now = time.monotonic()
+        self._downloads = {t: d for t, d in self._downloads.items() if d[0] > now}
+        name = f"remote-site-{slugify(self.hass.config.location_name) or 'main'}.rsm"
+        data = json.dumps(content, indent=2).encode()
+        self._downloads[token] = (now + DOWNLOAD_TIME, name, data)
+        return f"{PATH_PACKAGE}/{token}", {**content, "file": name}
+
+    def download(self, token: str) -> tuple[str, bytes] | None:
+        """Return a package file while its link works."""
+        found = self._downloads.get(token)
+        if not found or found[0] < time.monotonic():
+            return None
+        return found[1], found[2]
+
+    @callback
+    def withdraw_packages(self) -> int:
+        """Make every package unusable."""
+        count = len(self.packages)
+        self.packages.clear()
+        self._downloads.clear()
+        self._save_packages()
+        return count
+
+    async def handle_package(
+        self, channel: SecureChannel, hello: dict[str, Any]
+    ) -> None:
+        """Pair a site that brings a package and a code."""
+        self._prune_packages()
+        package_id = str(hello.get("package"))[:64]
+        if not (package := self.packages.get(package_id)):
+            await channel.send("refused", reason="used")
+            return
+        error = await self.checker.async_check(package["approver"], hello.get("code"))
+        name = clean_name(hello.get("name"))
+        if error:
+            package["attempts"] += 1
+            if package["attempts"] >= MAX_CODE_ATTEMPTS:
+                del self.packages[package_id]
+            self._save_packages()
+            self._notify(
+                f"A package was used with a wrong code, by a site called **{name}**."
+            )
+            await channel.send("refused", reason=error)
+            return
+        # One package, one site.
+        del self.packages[package_id]
+        self._save_packages()
+        key = channel.peer_key
+        self.pending[key] = time.monotonic() + PENDING_GRACE
+        await channel.send("paired", name=self.hass.config.location_name)
+        try:
+            async with asyncio.timeout(HANDSHAKE_TIMEOUT):
+                answer = await channel.receive()
+        except (ChannelError, TimeoutError):
+            self.pending.pop(key, None)
+            raise
+        if answer["type"] != "ack":
+            return
+        await self.hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": "package"}, data={"key": key, "name": name}
+        )
+
+    @callback
+    def _notify(self, text: str) -> None:
+        now = dt_util.now().strftime("%Y-%m-%d %H:%M")
+        persistent_notification.async_create(self.hass, f"{now}: {text}", title=NAME)
 
     @callback
     def follow_seen(self, entry_id: str, link: LinkState) -> None:
@@ -556,7 +681,9 @@ class Hub:
         finally:
             self.handshakes -= 1
 
-        if site := self.sites.get(channel.peer_key):
+        if hello["type"] == "package_pair":
+            await self.handle_package(channel, hello)
+        elif site := self.sites.get(channel.peer_key):
             await site.serve(channel, hello, source)
         elif self.is_known(channel.peer_key):
             await channel.send("retry")
@@ -614,7 +741,7 @@ class ConnectView(_SocketView):
     async def get(self, request: web.Request) -> web.StreamResponse:
         """Handle a paired site."""
         hub = request.app[KEY_HASS].data[DATA_HUB]
-        if not hub.accepting or hub.handshakes >= MAX_HANDSHAKES:
+        if not hub.is_open or hub.handshakes >= MAX_HANDSHAKES:
             return _not_found()
         ws = await self._upgrade(request)
         try:
@@ -624,6 +751,29 @@ class ConnectView(_SocketView):
         finally:
             await ws.close()
         return ws
+
+
+class PackageView(HomeAssistantView):
+    """Download a package. The link is random and works for ten minutes."""
+
+    url = PATH_PACKAGE + "/{token}"
+    name = "api:site_link:package"
+    requires_auth = False
+
+    async def get(self, request: web.Request, token: str) -> web.StreamResponse:
+        """Send the file."""
+        hub = request.app[KEY_HASS].data[DATA_HUB]
+        if not (found := hub.download(token)):
+            return _not_found()
+        name, data = found
+        return web.Response(
+            body=data,
+            content_type="application/json",
+            headers={
+                "Content-Disposition": f'attachment; filename="{name}"',
+                "Cache-Control": "no-store",
+            },
+        )
 
 
 @singleton(DATA_HUB, async_=True)
@@ -639,4 +789,5 @@ async def async_get_hub(hass: HomeAssistant) -> Hub:
     await hub.async_load()
     hass.http.register_view(PairView())
     hass.http.register_view(ConnectView())
+    hass.http.register_view(PackageView())
     return hub
