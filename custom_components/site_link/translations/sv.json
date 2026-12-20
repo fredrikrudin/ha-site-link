@@ -72,7 +72,7 @@
       "approval": "Ange den här koden på huvudplatsen:\n\n# {code}\n\nAnsluten till **{name}**. Om det inte är din huvudplats, stäng det här nu."
     },
     "error": {
-      "invalid_url": "Ange en adress som börjar med https://. Vanlig http:// fungerar bara för lokala adresser.",
+      "invalid_url": "Ange en adress som börjar med https://. Vanlig http:// fungerar bara för adresser i det lokala nätverket eller ett VPN.",
       "cannot_connect": "Huvudplatsen kunde inte nås. Kontrollera adressen och att parkopplingen är öppen där.",
       "wrong_code": "Ingen väntande plats har den koden.",
       "same_site": "Det är adressen till den här Home Assistant. Ange adressen till den andra.",

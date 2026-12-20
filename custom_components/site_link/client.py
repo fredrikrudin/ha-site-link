@@ -59,6 +59,10 @@ _LOGGER = logging.getLogger(__name__)
 BOOT_ID = secrets.token_hex(8)
 
 
+# Shared address space, which Tailscale uses.
+_VPN = ipaddress.ip_network("100.64.0.0/10")
+
+
 class InvalidUrl(Exception):
     """The address cannot be used."""
 
@@ -97,7 +101,12 @@ class Revoked(Exception):
 
 
 def normalize_url(text: str) -> str:
-    """Return scheme, host and port. Plain HTTP is for local tests only."""
+    """Return scheme, host and port.
+
+    Plain HTTP only for addresses on the local network or a VPN. The connection is
+    encrypted and both sites are checked anyway, but HTTPS shows the right name
+    while pairing.
+    """
     text = text.strip()
     if "://" not in text:
         text = f"https://{text}"
@@ -110,9 +119,10 @@ def normalize_url(text: str) -> str:
         raise InvalidUrl
     if url.scheme == "http":
         try:
-            local = ipaddress.ip_address(host).is_private
+            address = ipaddress.ip_address(host)
+            local = address.is_private or address in _VPN
         except ValueError:
-            local = host == "localhost" or host.endswith(".local")
+            local = host == "localhost" or host.endswith((".local", ".ts.net"))
         if not local:
             raise InvalidUrl
     return str(url.origin())

@@ -72,7 +72,7 @@
       "approval": "Enter this code on your main site:\n\n# {code}\n\nConnected to **{name}**. If that isn't your main site, close this now."
     },
     "error": {
-      "invalid_url": "Enter an address that starts with https://. Plain http:// works only for local addresses.",
+      "invalid_url": "Enter an address that starts with https://. Plain http:// works only for addresses on the local network or a VPN.",
       "cannot_connect": "Couldn't reach the main site. Check the address, and that the pairing step is open there.",
       "wrong_code": "No waiting site has that code.",
       "same_site": "That is the address of this Home Assistant. Enter the address of the other one.",

@@ -14,7 +14,7 @@ Remote Site Monitor relies on two things it does not provide itself. Set them up
 
 | | Needed for | Where |
 |---|---|---|
-| **Nabu Casa** (Home Assistant Cloud), or your own HTTPS address | The main site, so that remote sites can reach it | Main site: Settings > Home Assistant Cloud > Remote access |
+| **Nabu Casa** (Home Assistant Cloud), or [another way](#without-nabu-casa) | The main site, so that remote sites can reach it | Main site: Settings > Home Assistant Cloud > Remote access |
 | **Multi-factor authentication (MFA)** | Every administrator, on both sites | Each user's Profile > Security > Multi-factor authentication |
 
 ### Nabu Casa on the main site
@@ -27,9 +27,95 @@ The remote site connects out to the main site, so only the main site has to be r
 
 The remote site needs no subscription, only outgoing internet access.
 
-Your own domain with a reverse proxy also works. Then let the proxy pass on only `/api/site_link/`, so that the rest of Home Assistant is not exposed. Avoid opening port 8123 directly.
+You can also do without it. See [Without Nabu Casa](#without-nabu-casa).
 
 **Nabu Casa makes the login page of the main site reachable from the whole internet**, also when Remote Site Monitor is not used. That is why MFA matters.
+
+### Without Nabu Casa
+
+Only the main site must be reachable, and only `/api/site_link/` is needed. Choose one way:
+
+| | Open port | Nabu Casa or another company can read the traffic | Work |
+|---|---|---|---|
+| **A. VPN** (Tailscale or WireGuard) | No | No | Small |
+| **B. Cloudflare Tunnel** | No | Only the outer layer | Medium |
+| **C. Own domain and reverse proxy** | 443 | No | Most |
+
+Whichever you choose, everything Remote Site Monitor sends is also encrypted between the two sites, and both sites check each other's keys. Not even a proxy that can read the outer layer sees codes, values or pictures.
+
+**Avoid opening port 8123 in the router.** It exposes all of Home Assistant, without a certificate.
+
+#### A. VPN
+
+Nothing is reachable from the internet. Both sites must stay connected to the VPN.
+
+1. Install Tailscale (an add-on in Home Assistant) or WireGuard on both sites, in the same network.
+2. On the remote site, enter the main site's VPN address in the wizard instead of the one shown, for example `http://100.101.102.103:8123` or `http://home.tail1234.ts.net:8123`.
+
+Plain `http://` is accepted for VPN and local addresses only. With Tailscale you can also turn on HTTPS for the `ts.net` name.
+
+#### B. Cloudflare Tunnel
+
+No open port, and it works behind CGNAT. Cloudflare decrypts the outer TLS layer, but not what Remote Site Monitor encrypts inside it.
+
+1. Install `cloudflared` (an add-on in Home Assistant) and connect it to a domain in Cloudflare.
+2. Pass on only Remote Site Monitor:
+
+```yaml
+ingress:
+  - hostname: ha.example.com
+    path: ^/api/site_link/
+    service: http://192.168.1.10:8123
+  - service: http_status:404
+```
+
+3. Let Home Assistant trust the tunnel (see the last step under C).
+4. Set the main site's address under Settings > System > Network > Home Assistant URL > Internet, for example `https://ha.example.com`. The wizard shows it.
+
+#### C. Own domain and reverse proxy
+
+You need a domain or a free DNS name (such as DuckDNS) that points to your router, port 443 forwarded to the proxy, and a certificate. Caddy fetches one by itself:
+
+```caddy
+ha.example.com {
+	handle /api/site_link/* {
+		reverse_proxy 192.168.1.10:8123
+	}
+	handle {
+		respond 404
+	}
+}
+```
+
+With nginx, also pass on the WebSocket headers:
+
+```nginx
+location /api/site_link/ {
+    proxy_pass http://192.168.1.10:8123;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+}
+```
+
+Then, for both B and C, let Home Assistant on the main site trust the proxy in `configuration.yaml`, and restart:
+
+```yaml
+http:
+  use_x_forwarded_for: true
+  trusted_proxies:
+    - 192.168.1.20      # the proxy, or the tunnel add-on's network
+```
+
+Without it, Home Assistant refuses the requests. Set the address as in step 4 under B.
+
+With B and C, only Remote Site Monitor is reachable at that address, so the Home Assistant app can't use it. That is the point: the login page stays private.
+
+#### Check it
+
+On the main site, open **Remote Site Monitor > Connection test** once a site is paired. *This site's own address answers* should be green.
 
 ### MFA in Home Assistant
 

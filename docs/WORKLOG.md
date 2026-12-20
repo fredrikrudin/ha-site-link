@@ -2,6 +2,17 @@
 
 What was done, why, and what is still unknown. Newest first.
 
+## 2026-12-20: 0.4.1
+
+**Added**
+- "Without Nabu Casa" in the README: a VPN, Cloudflare Tunnel, or an own domain with a reverse proxy, with examples that pass on only `/api/site_link/`.
+
+**Changed**
+- The remote site accepts plain `http://` for Tailscale addresses (`100.64.0.0/10` and `*.ts.net`), not only for local ones.
+
+**Not tested**
+- The Cloudflare, Caddy and nginx examples have not been run. Only the address check was tested.
+
 ## 2026-12-20: documentation
 
 **Added**
