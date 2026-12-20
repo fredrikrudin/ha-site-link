@@ -1,0 +1,458 @@
+"""Main site: the identity key, the pairing window and incoming connections."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime
+from http import HTTPStatus
+from itertools import count
+import logging
+import secrets
+import time
+from typing import Any
+
+from aiohttp import web
+
+from homeassistant.components.http import KEY_HASS, HomeAssistantView
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.singleton import singleton
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+from homeassistant.util.hass_dict import HassKey
+
+from .channel import ChannelError, SecureChannel, handshake, new_private_key, public_key
+from .const import (
+    COMMAND_TIMEOUT,
+    CONF_PEER_KEY,
+    CONF_ROLE,
+    DOMAIN,
+    HANDSHAKE_TIMEOUT,
+    MAX_CODE_ATTEMPTS,
+    MAX_HANDSHAKES,
+    MAX_MESSAGE,
+    MAX_PAIR_SESSIONS,
+    MAX_PAUSE_HOURS,
+    PAIRING_WINDOW,
+    PATH_CONNECT,
+    PATH_PAIR,
+    PENDING_GRACE,
+    PROTOCOL_VERSION,
+    ROLE_MAIN,
+    SERVER_TIMEOUT,
+)
+from .mirror import Mirror
+from .state import LinkState, Status
+
+_LOGGER = logging.getLogger(__name__)
+DATA_HUB: HassKey[Hub] = HassKey(DOMAIN)
+
+
+def clean_name(value: Any) -> str:
+    """Make a name sent by the other side safe to show."""
+    text = "".join(c for c in str(value or "") if c.isalnum() or c in " -_.'")
+    return text.strip()[:40] or "?"
+
+
+def parse_pause(value: Any) -> datetime | None:
+    """Return until when a site is paused, if it is a sensible time."""
+    if not isinstance(value, int | float):
+        return None
+    now = time.time()
+    latest = now + (MAX_PAUSE_HOURS + 1) * 3600
+    return dt_util.utc_from_timestamp(value) if now < value < latest else None
+
+
+class PairSession:
+    """One remote site that is waiting to be approved."""
+
+    def __init__(self, channel: SecureChannel, name: str, code: str) -> None:
+        """Initialize."""
+        loop = asyncio.get_running_loop()
+        self.channel = channel
+        self.name = name
+        self.code = code
+        self.decision: asyncio.Future[bool] = loop.create_future()
+        self.result: asyncio.Future[bool] = loop.create_future()
+
+
+class PairingWindow:
+    """The few minutes in which new sites may ask to be paired."""
+
+    def __init__(self) -> None:
+        """Open the window."""
+        self.deadline = time.monotonic() + PAIRING_WINDOW
+        self.attempts = MAX_CODE_ATTEMPTS
+        self.sessions: list[PairSession] = []
+        self.connecting = 0
+
+    @property
+    def remaining(self) -> float:
+        """Seconds left."""
+        return self.deadline - time.monotonic()
+
+    @property
+    def is_open(self) -> bool:
+        """Return if sites may still pair."""
+        return self.remaining > 0 and self.attempts > 0
+
+    def new_code(self) -> str:
+        """Create a code that no other waiting site has."""
+        used = {session.code for session in self.sessions}
+        while (code := f"{secrets.randbelow(1_000_000):06}") in used:
+            pass
+        return code
+
+    @callback
+    def check(self, entered: str) -> PairSession | None:
+        """Find the site showing this code. Every miss uses up an attempt."""
+        digits = "".join(c for c in entered if c in "0123456789")
+        for session in self.sessions:
+            if secrets.compare_digest(session.code, digits):
+                return session
+        self.attempts -= 1
+        return None
+
+    @callback
+    def close(self) -> None:
+        """Close the window and turn away everyone who is still waiting."""
+        self.deadline = 0
+        for session in self.sessions:
+            if not session.decision.done():
+                session.decision.set_result(False)
+
+
+class Site(LinkState):
+    """A paired remote site, as seen from the main site."""
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        """Initialize."""
+        super().__init__()
+        self.hass = hass
+        self.entry = entry
+        self._channel: SecureChannel | None = None
+        self._boot: str | None = None
+        self._pause_until: datetime | None = None
+        self._old_boots: set[str] = set()
+        self._command_ids = count(1)
+        self._results: dict[int, asyncio.Future[str | None]] = {}
+        self.mirror = Mirror(hass, entry)
+
+    async def serve(
+        self, channel: SecureChannel, hello: dict[str, Any], source: str | None
+    ) -> None:
+        """Handle an authenticated connection until it ends."""
+        if hello["type"] == "leaving":
+            self._issue("site_left")
+            return
+        self._check_duplicate(str(hello.get("boot"))[:32])
+
+        # The site has proven its identity, so the newest connection wins. The old
+        # one is usually a leftover that has not timed out yet.
+        previous, self._channel = self._channel, channel
+        if previous:
+            self.set_offline()
+            await previous.close()
+        try:
+            await channel.send("welcome", version=PROTOCOL_VERSION, time=time.time())
+            self.source = source
+            self._pause_until = None
+            ir.async_delete_issue(self.hass, DOMAIN, f"site_left_{self.entry.entry_id}")
+            self.set_online()
+            while True:
+                async with asyncio.timeout(SERVER_TIMEOUT):
+                    message = await channel.receive()
+                self.last_contact = dt_util.utcnow()
+                match message["type"]:
+                    case "ping":
+                        await channel.send("pong", time=time.time())
+                        self.notify()
+                    case "pausing":
+                        self._pause_until = parse_pause(message.get("until"))
+                    case "snapshot":
+                        self.mirror.handle_snapshot(message)
+                    case "state":
+                        self.mirror.handle_state(message.get("item"))
+                    case "result":
+                        result = self._results.get(message.get("id"))
+                        if result and not result.done():
+                            result.set_result(message.get("error"))
+        except (ChannelError, TimeoutError):
+            pass
+        finally:
+            if self._channel is channel:
+                self._channel = None
+                self.set_offline()
+
+    @callback
+    def set_offline(self) -> None:
+        """Mark as disconnected, and say if that was planned."""
+        if self._pause_until:
+            self.status, self.next_attempt = Status.PAUSED, self._pause_until
+        else:
+            self.status, self.next_attempt = Status.OFFLINE, None
+        super().set_offline()
+
+    async def async_reconnect(self) -> None:
+        """Drop the connection. The remote site then makes a new one."""
+        if not self._channel:
+            raise self._command_error("cannot_dial")
+        await self._channel.close()
+
+    async def async_command(
+        self, entity_id: str, service: str, data: dict[str, Any]
+    ) -> None:
+        """Ask the remote site to do something, now or not at all."""
+        if not self.online or not self._channel:
+            raise self._command_error("offline")
+        command_id = next(self._command_ids)
+        result = self._results[command_id] = asyncio.get_running_loop().create_future()
+        try:
+            async with asyncio.timeout(COMMAND_TIMEOUT):
+                await self._channel.send(
+                    "command",
+                    id=command_id,
+                    entity=entity_id,
+                    service=service,
+                    data=data,
+                    time=time.time(),
+                )
+                error = await result
+        except (ChannelError, TimeoutError) as err:
+            raise self._command_error("no_answer") from err
+        finally:
+            del self._results[command_id]
+        if error:
+            known = ("not_allowed", "too_old", "unavailable")
+            raise self._command_error(error if error in known else "failed")
+
+    def _command_error(self, key: str) -> HomeAssistantError:
+        return HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key=key,
+            translation_placeholders={"name": self.entry.title},
+        )
+
+    @callback
+    def _check_duplicate(self, boot: str) -> None:
+        """Warn when two running copies of a site take turns connecting."""
+        if boot == self._boot:
+            return
+        if boot in self._old_boots:
+            self._issue("duplicate_site")
+        if self._boot:
+            self._old_boots.add(self._boot)
+        self._boot = boot
+
+    @callback
+    def _issue(self, key: str) -> None:
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            f"{key}_{self.entry.entry_id}",
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=key,
+            translation_placeholders={"name": self.entry.title},
+        )
+
+    async def disconnect(self) -> None:
+        """Close the connection, for example when the entry is unloaded."""
+        if self._channel:
+            await self._channel.close()
+
+
+class Hub:
+    """Everything that exists once per Home Assistant."""
+
+    def __init__(self, hass: HomeAssistant, private: bytes) -> None:
+        """Initialize."""
+        self.hass = hass
+        self.private = private
+        self.public = public_key(private)
+        self.window: PairingWindow | None = None
+        self.sites: dict[str, Site] = {}
+        self.pending: dict[str, float] = {}
+        self.accepting = False  # True once this is the main site of something
+        self.handshakes = 0
+
+    @callback
+    def open_window(self) -> PairingWindow:
+        """Open a new pairing window. There is never more than one."""
+        if self.window:
+            self.window.close()
+        self.window = PairingWindow()
+        return self.window
+
+    @callback
+    def close_window(self, window: PairingWindow) -> None:
+        """Close a window."""
+        window.close()
+        if self.window is window:
+            self.window = None
+
+    async def approve(self, session: PairSession) -> bool:
+        """Approve a waiting site. Returns False if it is no longer there."""
+        if session.decision.done():
+            return False
+        # It may connect before its config entry exists here.
+        key = session.channel.peer_key
+        self.pending[key] = time.monotonic() + PENDING_GRACE
+        session.decision.set_result(True)
+        if not (paired := await session.result):
+            self.pending.pop(key, None)
+        return paired
+
+    def is_known(self, key: str) -> bool:
+        """Return if a key is paired, also when its entry is not loaded."""
+        if self.pending.get(key, 0) > time.monotonic():
+            return True
+        self.pending.pop(key, None)
+        return any(
+            entry.data[CONF_ROLE] == ROLE_MAIN and entry.data[CONF_PEER_KEY] == key
+            for entry in self.hass.config_entries.async_entries(DOMAIN)
+        )
+
+    async def handle_pair(
+        self, ws: web.WebSocketResponse, window: PairingWindow
+    ) -> None:
+        """Show a code on a new site and wait for the admin's decision."""
+        channel = await handshake(
+            ws, private=self.private, initiator=False, pairing=True
+        )
+        async with asyncio.timeout(HANDSHAKE_TIMEOUT):
+            hello = await channel.receive()
+        if hello["type"] != "pair" or not window.is_open:
+            return
+        session = PairSession(channel, clean_name(hello.get("name")), window.new_code())
+        window.sessions.append(session)
+        reply: asyncio.Task[dict[str, Any]] | None = None
+        paired = False
+        try:
+            await channel.send(
+                "code", code=session.code, name=self.hass.config.location_name
+            )
+            # Also notices when the remote site gives up while waiting.
+            reply = asyncio.create_task(channel.receive())
+            await asyncio.wait(
+                {reply, session.decision},
+                timeout=window.remaining,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if reply.done():
+                return
+            if not session.decision.done() or not session.decision.result():
+                await channel.send("rejected")
+                return
+            await channel.send("paired")
+            async with asyncio.timeout(HANDSHAKE_TIMEOUT):
+                paired = (await reply)["type"] == "ack"
+        finally:
+            window.sessions.remove(session)
+            if not session.decision.done():
+                session.decision.set_result(False)
+            session.result.set_result(paired)
+            if reply:
+                reply.cancel()
+                await asyncio.gather(reply, return_exceptions=True)
+
+    async def handle_connect(
+        self, ws: web.WebSocketResponse, source: str | None
+    ) -> None:
+        """Authenticate a site that says it is already paired."""
+        self.handshakes += 1
+        try:
+            channel = await handshake(
+                ws, private=self.private, initiator=False, pairing=False
+            )
+            # The first message proves this is not a replayed handshake.
+            async with asyncio.timeout(HANDSHAKE_TIMEOUT):
+                hello = await channel.receive()
+        finally:
+            self.handshakes -= 1
+
+        if site := self.sites.get(channel.peer_key):
+            await site.serve(channel, hello, source)
+        elif self.is_known(channel.peer_key):
+            await channel.send("retry")
+        else:
+            # Only sites that were paired once know our key and get this far.
+            await channel.send("revoked")
+
+
+class _SocketView(HomeAssistantView):
+    requires_auth = False  # the Noise handshake authenticates instead
+    cors_allowed = False
+
+    async def _upgrade(self, request: web.Request) -> web.WebSocketResponse:
+        ws = web.WebSocketResponse(max_msg_size=MAX_MESSAGE, compress=False)
+        await ws.prepare(request)
+        return ws
+
+
+def _not_found() -> web.Response:
+    return web.Response(status=HTTPStatus.NOT_FOUND)
+
+
+class PairView(_SocketView):
+    """Answers only while a pairing window is open."""
+
+    url = PATH_PAIR
+    name = "api:site_link:pair"
+
+    async def get(self, request: web.Request) -> web.StreamResponse:
+        """Handle a site that wants to pair."""
+        hub = request.app[KEY_HASS].data[DATA_HUB]
+        window = hub.window
+        if not window or not window.is_open or window.connecting >= MAX_PAIR_SESSIONS:
+            return _not_found()
+        window.connecting += 1
+        try:
+            ws = await self._upgrade(request)
+            try:
+                await hub.handle_pair(ws, window)
+            except (ChannelError, TimeoutError) as err:
+                _LOGGER.debug("Pairing connection ended: %s", err)
+            finally:
+                await ws.close()
+        finally:
+            window.connecting -= 1
+        return ws
+
+
+class ConnectView(_SocketView):
+    """Where paired sites connect."""
+
+    url = PATH_CONNECT
+    name = "api:site_link:connect"
+
+    async def get(self, request: web.Request) -> web.StreamResponse:
+        """Handle a paired site."""
+        hub = request.app[KEY_HASS].data[DATA_HUB]
+        if not hub.accepting or hub.handshakes >= MAX_HANDSHAKES:
+            return _not_found()
+        ws = await self._upgrade(request)
+        try:
+            await hub.handle_connect(ws, request.remote)
+        except (ChannelError, TimeoutError) as err:
+            _LOGGER.debug("Connection refused: %s", err)
+        finally:
+            await ws.close()
+        return ws
+
+
+@singleton(DATA_HUB, async_=True)
+async def async_get_hub(hass: HomeAssistant) -> Hub:
+    """Return the hub, creating the identity key on first use."""
+    store: Store[dict[str, str]] = Store(
+        hass, 1, f"{DOMAIN}.identity", private=True, atomic_writes=True
+    )
+    if not (data := await store.async_load()):
+        data = {"private_key": new_private_key().hex()}
+        await store.async_save(data)
+    hub = Hub(hass, bytes.fromhex(data["private_key"]))
+    hass.http.register_view(PairView())
+    hass.http.register_view(ConnectView())
+    return hub

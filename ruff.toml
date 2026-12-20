@@ -1,0 +1,8 @@
+[lint]
+extend-select = ["I", "B", "UP", "ASYNC"]
+ignore = ["ASYNC109"]
+
+[lint.isort]
+force-sort-within-sections = true
+known-first-party = ["homeassistant"]
+combine-as-imports = true

@@ -1,0 +1,466 @@
+// Remote Site Monitor: dashboard cards and status page.
+// Text from remote sites is only ever set as textContent, never as HTML.
+
+const TEXT = {
+  en: {
+    online: "Online", offline: "Connection lost", connecting: "Connecting",
+    since: "since {t}", control: "Controls", readings: "Status",
+    empty: "Nothing is shared yet. Choose what to share on the remote site.",
+    missing: "Choose the “online” sensor of a remote site.",
+    confirmOn: "Turn on {e} at {s}?", confirmOff: "Turn off {e} at {s}?",
+    paused: "Paused", waiting: "Waiting to try again", revoked: "Pairing ended",
+    until: "until {t}", next: "next attempt {t}", reconnect: "Reconnect now", again: "Try again in", hours: "{n} h",
+    waitRemote: "Only the remote site can make the connection. It keeps trying by itself.",
+    uptime: "{p}% online in the last 24 hours", uptimeSince: "{p}% online since {t}", now: "just now",
+    status: "Connection", next_attempt: "Next attempt",
+    cancel: "Cancel", turnOn: "Turn on", turnOff: "Turn off",
+    brightness: "Brightness of {e}", details: "Connection details",
+    connected_since: "Connected since", disconnects: "Disconnects since start",
+    source: "Source address", latency: "Response time", last_contact: "Last contact",
+    summary: "{n} of {m} sites online", sites: "Remote sites", main: "This is a remote site",
+    mainOf: "Connected to {s}", shared: "{s} may only see", allowed: "{s} may control",
+    nothing: "Nothing", add: "Pair a site", manage: "Manage", alerts: "Alerts: {n}",
+    noSites: "No sites are paired yet.",
+    f_entity: "Remote site", f_name: "Name", f_confirm: "Ask before turning something on or off",
+    f_details: "Show connection details", f_hide: "Hide these entities",
+    d_full: "Status, sensors and approved controls of a remote site",
+    d_mini: "A remote site on one line",
+  },
+  sv: {
+    online: "Online", offline: "Anslutningen bruten", connecting: "Ansluter",
+    since: "sedan {t}", control: "Styrning", readings: "Status",
+    empty: "Inget delas ännu. Välj vad som ska delas på fjärrplatsen.",
+    missing: "Välj online-sensorn för en fjärrplats.",
+    confirmOn: "Slå på {e} på {s}?", confirmOff: "Stäng av {e} på {s}?",
+    paused: "Pausad", waiting: "Väntar på nästa försök", revoked: "Parkopplingen avslutad",
+    until: "till {t}", next: "nästa försök {t}", reconnect: "Återanslut nu", again: "Försök igen om", hours: "{n} h",
+    waitRemote: "Bara fjärrplatsen kan upprätta anslutningen. Den fortsätter att försöka själv.",
+    uptime: "{p} % online senaste dygnet", uptimeSince: "{p} % online sedan {t}", now: "nyss",
+    status: "Anslutning", next_attempt: "Nästa försök",
+    cancel: "Avbryt", turnOn: "Slå på", turnOff: "Stäng av",
+    brightness: "Ljusstyrka för {e}", details: "Anslutningsdetaljer",
+    connected_since: "Ansluten sedan", disconnects: "Avbrott sedan start",
+    source: "Källadress", latency: "Svarstid", last_contact: "Senaste kontakt",
+    summary: "{n} av {m} platser online", sites: "Fjärrplatser", main: "Det här är en fjärrplats",
+    mainOf: "Ansluten till {s}", shared: "{s} får bara se", allowed: "{s} får styra",
+    nothing: "Inget", add: "Parkoppla en plats", manage: "Hantera", alerts: "Larm: {n}",
+    noSites: "Inga platser är parkopplade ännu.",
+    f_entity: "Fjärrplats", f_name: "Namn", f_confirm: "Fråga innan något slås på eller av",
+    f_details: "Visa anslutningsdetaljer", f_hide: "Dölj de här entiteterna",
+    d_full: "Status, sensorer och godkänd styrning för en fjärrplats",
+    d_mini: "En fjärrplats på en rad",
+  },
+};
+
+const ALERTS = new Set([
+  "battery", "carbon_monoxide", "cold", "gas", "heat", "moisture", "problem", "safety", "smoke", "tamper",
+]);
+const DETAILS = ["status", "next_attempt", "connected_since", "last_contact", "disconnects", "source", "latency"];
+
+const t = (hass, key, values = {}) => {
+  const text = (TEXT[(hass?.language || "en").slice(0, 2)] || TEXT.en)[key] ?? key;
+  return text.replace(/\{(\w+)\}/g, (_, k) => values[k] ?? "");
+};
+
+const h = (tag, props = {}, ...children) => {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (value == null || value === false) continue;
+    if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
+    else if (key === "class") el.className = value;
+    else el.setAttribute(key, value === true ? "" : value);
+  }
+  el.append(...children.flat().filter((c) => c != null && c !== false));
+  return el;
+};
+
+const ago = (hass, date) => {
+  const s = (new Date(date) - Date.now()) / 1000;
+  if (s > -60) return t(hass, "now");
+  const [unit, size] = [["day", 86400], ["hour", 3600], ["minute", 60]].find(([, n]) => -s >= n) || ["minute", 60];
+  return new Intl.RelativeTimeFormat(hass.language || "en", { numeric: "auto" }).format(Math.round(s / size), unit);
+};
+
+const clock = (hass, date) => {
+  const d = new Date(date);
+  const day = d.toDateString() === new Date().toDateString() ? {} : { weekday: "short" };
+  return new Intl.DateTimeFormat(hass.language || "en", { ...day, hour: "2-digit", minute: "2-digit" }).format(d);
+};
+
+// Icon, colour and text for a connection, the same everywhere.
+const describe = (hass, online) => {
+  const { status, next_attempt: next } = online.attributes;
+  const since = ` · ${ago(hass, online.last_changed)}`;
+  if (status === "connected") return ["on", "mdi:home-circle-outline", t(hass, "online") + since];
+  if (status === "paused") return ["wait", "mdi:pause-circle-outline", `${t(hass, "paused")} ${next ? t(hass, "until", { t: clock(hass, next) }) : ""}`];
+  if (status === "waiting") return ["off", "mdi:lan-disconnect", `${t(hass, "offline")} · ${t(hass, "next", { t: clock(hass, next) })}`];
+  if (status === "revoked") return ["off", "mdi:link-off", t(hass, "revoked")];
+  if (status === "connecting") return ["wait", "mdi:lan-pending", t(hass, "connecting")];
+  return ["off", "mdi:lan-disconnect", t(hass, "offline") + since];
+};
+
+// The last 24 hours as a strip, filled in when the history has arrived.
+const timeline = (hass, entityId) => {
+  const box = h("div", { class: "history" });
+  const end = Date.now();
+  const start = end - 86400000;
+  hass.callWS({ type: "history/history_during_period", start_time: new Date(start).toISOString(), entity_ids: [entityId], minimal_response: true, no_attributes: true, significant_changes_only: false })
+    .then((result) => {
+      const points = (result[entityId] || []).map((p) => [Math.max(start, (p.lc ?? p.lu) * 1000), p.s]);
+      if (!points.length) return;
+      let up = 0;
+      let known = 0;
+      const parts = [["none", points[0][0] - start]];
+      points.forEach(([from, state], i) => {
+        const length = (points[i + 1]?.[0] ?? end) - from;
+        if (state === "on") up += length;
+        if (state === "on" || state === "off") known += length;
+        parts.push([{ on: "up", off: "down" }[state] || "none", length]);
+      });
+      if (!known) return;
+      const share = (100 * up) / known;
+      const label = t(hass, known > 82800000 ? "uptime" : "uptimeSince", { t: clock(hass, points[0][0]), p: share > 99.9 && share < 100 ? "99.9" : Math.round(share * 10) / 10 });
+      box.append(h("div", { class: "strip", role: "img", "aria-label": label }, parts.map(([kind, length]) => h("i", { class: kind, style: `flex-grow:${Math.max(0, length)}` }))), h("div", { class: "sub" }, label));
+    })
+    .catch(() => {});
+  return box;
+};
+
+const moreInfo = (el, entityId) =>
+  el.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId }, bubbles: true, composed: true }));
+
+const go = (path) => {
+  history.pushState(null, "", path);
+  window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+};
+
+const links = (hass, role) =>
+  Object.values(hass.entities)
+    .filter((e) => e.platform === "site_link" && hass.states[e.entity_id]?.attributes.role === role)
+    .map((e) => e.entity_id)
+    .sort();
+
+// Everything the cards show about one site, from its "online" entity.
+const readSite = (hass, entityId) => {
+  const online = hass.states[entityId];
+  const device = hass.entities[entityId]?.device_id;
+  if (!online?.attributes.role || !device) return null;
+  const site = { online, name: hass.devices[device]?.name_by_user || hass.devices[device]?.name || "", controls: [], readings: [], details: [] };
+  for (const entry of Object.values(hass.entities)) {
+    if (entry.device_id !== device || entry.platform !== "site_link" || entry.entity_id === entityId || entry.hidden) continue;
+    const state = hass.states[entry.entity_id];
+    if (!state) continue;
+    const domain = entry.entity_id.split(".")[0];
+    const item = { id: entry.entity_id, state, domain, name: entry.name || state.attributes.friendly_name || entry.entity_id };
+    item.alert = domain === "binary_sensor" && state.state === "on" && ALERTS.has(state.attributes.device_class);
+    if (domain === "button") continue;
+    if (entry.entity_category) site.details.push(item);
+    else (domain === "light" || domain === "switch" ? site.controls : site.readings).push(item);
+  }
+  site.readings.sort((a, b) => b.alert - a.alert || a.name.localeCompare(b.name));
+  site.controls.sort((a, b) => a.name.localeCompare(b.name));
+  site.details.sort((a, b) => detailKey(a) - detailKey(b));
+  return site;
+};
+const detailKey = (item) => DETAILS.findIndex((key) => item.state.entity_id.endsWith(key));
+
+const STYLE = `
+  :host { display: block; }
+  ha-card { display: block; height: 100%; box-sizing: border-box; overflow: hidden; color: var(--primary-text-color);
+    background: var(--ha-card-background, var(--card-background-color, #fff));
+    border: 1px solid var(--ha-card-border-color, var(--divider-color, #e0e0e0)); border-radius: var(--ha-card-border-radius, 12px); }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: start; cursor: pointer; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; border-radius: 8px; }
+  .head { display: flex; align-items: center; gap: 12px; width: 100%; padding: 16px; box-sizing: border-box; min-height: 44px; }
+  .badge { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: var(--tone);
+    background: color-mix(in srgb, var(--tone) 16%, transparent); }
+  .on { --tone: var(--success-color, #2e7d32); } .off { --tone: var(--error-color, #c62828); } .wait { --tone: var(--secondary-text-color, #666); }
+  .who { flex: 1; min-width: 0; } .name { font-size: 16px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sub { font-size: 13px; color: var(--secondary-text-color); }
+  h3 { margin: 4px 16px 8px; font-size: 13px; font-weight: 500; color: var(--secondary-text-color); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; padding: 0 16px 16px; }
+  .tile { display: flex; align-items: center; gap: 10px; min-height: 52px; min-width: 0; padding: 8px 10px; border-radius: 10px;
+    background: var(--secondary-background-color, #f5f5f5); box-sizing: border-box; }
+  .tile ha-state-icon { flex: none; color: var(--secondary-text-color); }
+  .tile .label { font-size: 12px; color: var(--secondary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tile .value { font-size: 15px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tile > div { min-width: 0; }
+  .tile.alert { background: color-mix(in srgb, var(--error-color, #c62828) 14%, transparent); } .tile.alert ha-state-icon { color: var(--error-color, #c62828); }
+  .rows { padding: 0 16px 12px; } .row { display: flex; align-items: center; gap: 12px; min-height: 48px; }
+  .row .open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 44px; }
+  .row .open span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row ha-state-icon { flex: none; color: var(--secondary-text-color); } .row.lit ha-state-icon { color: var(--state-light-active-color, #ff9800); }
+  .row input { width: 35%; max-width: 140px; accent-color: var(--primary-color); }
+  .switch { flex: none; position: relative; width: 44px; height: 44px; }
+  .switch::before { content: ""; position: absolute; inset: 10px 0; border-radius: 12px; background: var(--disabled-color, #9e9e9e); transition: background .15s; }
+  .switch::after { content: ""; position: absolute; top: 13px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s; }
+  .switch[aria-checked="true"]::before { background: var(--primary-color, #03a9f4); } .switch[aria-checked="true"]::after { left: 23px; }
+  .switch:disabled { opacity: .45; cursor: default; }
+  .ask { flex-wrap: wrap; padding: 6px 0; } .ask span { flex: 1 1 140px; font-size: 14px; }
+  .act { display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 22px; border: 1px solid var(--divider-color, #e0e0e0); box-sizing: border-box; }
+  .act.first { background: var(--primary-color, #03a9f4); border-color: transparent; color: var(--text-primary-color, #fff); }
+  .stale .tile, .stale .row { opacity: .6; }
+  .note { padding: 0 16px 16px; color: var(--secondary-text-color); font-size: 14px; }
+  .facts { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; padding: 12px 16px 16px; border-top: 1px solid var(--divider-color, #e0e0e0); font-size: 13px; }
+  .facts dt { color: var(--secondary-text-color); } .facts dd { margin: 0; text-align: end; } dl { margin: 0; }
+  .history { padding: 0 16px 14px; } .strip { display: flex; height: 12px; border-radius: 6px; overflow: hidden; margin-bottom: 6px; background: var(--secondary-background-color, #eee); }
+  .strip i { flex: 0 0 0; } .strip .up, .strip .down { min-width: 3px; } .up { background: var(--success-color, #2e7d32); } .down { background: var(--error-color, #c62828); }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 16px 16px; } .actions select { min-height: 44px; padding: 0 12px; border-radius: 22px; border: 1px solid var(--divider-color, #e0e0e0); background: transparent; color: inherit; font: inherit; } option { color: #111; background: #fff; }
+  .mini { display: flex; align-items: center; padding-inline-end: 16px; gap: 12px; } .mini .head { flex: 1; min-width: 0; padding: 10px 0 10px 16px; }
+  .chips { display: flex; gap: 14px; font-size: 14px; font-weight: 500; white-space: nowrap; } .chips .alert { color: var(--error-color, #c62828); }
+  @media (prefers-reduced-motion: reduce) { .switch::before, .switch::after { transition: none; } }
+`;
+
+class RsmCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._root = h("div");
+    this.shadowRoot.append(h("style", {}, STYLE), this._root);
+  }
+  static getConfigForm() {
+    const hass = document.querySelector("home-assistant")?.hass;
+    return {
+      schema: [
+        { name: "entity", required: true, selector: { entity: { include_entities: hass ? links(hass, "main") : undefined } } },
+        { name: "name", selector: { text: {} } },
+        ...this.extraFields,
+      ],
+      computeLabel: (field) => t(hass, `f_${field.name}`),
+    };
+  }
+  static getStubConfig(hass) {
+    return { entity: links(hass, "main")[0] || "" };
+  }
+  setConfig(config) {
+    this._config = { confirm: true, ...config };
+    this._seen = null;
+    this._update();
+  }
+  set hass(hass) {
+    this._hass = hass;
+    this._update();
+  }
+  connectedCallback() {
+    this._timer = setInterval(() => { this._seen = null; this._update(); }, 60000);
+  }
+  disconnectedCallback() {
+    clearInterval(this._timer);
+  }
+  _update() {
+    if (!this._hass || !this._config || this._dragging) return;
+    const site = readSite(this._hass, this._config.entity);
+    const hide = this._config.hide || [];
+    if (site) for (const key of ["controls", "readings"]) site[key] = site[key].filter((i) => !hide.includes(i.id));
+    const seen = site
+      ? [this._hass.language, site.name, site.online.state, site.online.attributes.status, site.online.attributes.next_attempt, ...[...site.controls, ...site.readings, ...site.details].flatMap((i) => [i.id, i.name, i.state.last_updated, i.state.state])].join("|")
+      : "none";
+    if (seen === this._seen) return;
+    this._seen = seen;
+    const focus = this.shadowRoot.activeElement?.dataset.key;
+    this._root.replaceChildren(site ? this.build(site) : h("ha-card", {}, h("p", { class: "note", style: "padding-top:16px" }, t(this._hass, "missing"))));
+    if (focus) this._root.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus();
+  }
+  header(site) {
+    const hass = this._hass;
+    const [tone, icon, status] = describe(hass, site.online);
+    const name = this._config.name || site.name;
+    return h("button", { class: `head ${tone}`, "data-key": "head", onclick: () => moreInfo(this, site.online.entity_id) },
+      h("span", { class: "badge" }, h("ha-icon", { icon })),
+      h("span", { class: "who" },
+        h("div", { class: "name" }, name),
+        h("div", { class: "sub" }, status)));
+  }
+  icon(item) {
+    const el = h("ha-state-icon");
+    el.hass = this._hass;
+    el.stateObj = item.state;
+    return el;
+  }
+  text(item) {
+    return item.state.state === "unavailable" ? "–" : this._hass.formatEntityState(item.state);
+  }
+}
+
+class RsmSiteCard extends RsmCard {
+  static extraFields = [
+    { name: "confirm", default: true, selector: { boolean: {} } },
+    { name: "details", selector: { boolean: {} } },
+    { name: "hide", selector: { entity: { multiple: true, filter: { integration: "site_link" } } } },
+  ];
+  getCardSize() {
+    return 5;
+  }
+  build(site) {
+    const hass = this._hass;
+    const empty = !site.controls.length && !site.readings.length;
+    return h("ha-card", { class: site.online.state === "on" ? "" : "stale" },
+      this.header(site),
+      empty && site.online.state === "on" && h("div", { class: "note" }, t(hass, "empty")),
+      site.readings.length > 0 && h("div", { class: "grid" }, site.readings.map((item) => this.tile(item))),
+      site.controls.length > 0 && [h("h3", {}, t(hass, "control")), h("div", { class: "rows" }, site.controls.map((item) => this.control(item, site)))],
+      this._config.details && site.online.attributes.status === "offline" && h("div", { class: "note" }, t(hass, "waitRemote")),
+      this._config.details && timeline(hass, site.online.entity_id),
+      this._config.details && h("dl", { class: "facts" }, site.details.filter((item) => item.state.state !== "unknown").flatMap((item) => [
+        h("dt", {}, t(hass, DETAILS[detailKey(item)] || item.name)), h("dd", {}, this.text(item))])));
+  }
+  _setAsk(id, back) {
+    this._ask = id;
+    this._seen = null;
+    this._update();
+    this._root.querySelector(`[data-key="${CSS.escape(id ? `${id}#yes` : back)}"]`)?.focus();
+  }
+  tile(item) {
+    return h("button", { class: `tile${item.alert ? " alert" : ""}`, "data-key": item.id, onclick: () => moreInfo(this, item.id) },
+      this.icon(item),
+      h("div", {}, h("div", { class: "label" }, item.name), h("div", { class: "value" }, this.text(item))));
+  }
+  control(item, site) {
+    const hass = this._hass;
+    const on = item.state.state === "on";
+    const off = !["on", "off"].includes(item.state.state);
+    const dims = item.domain === "light" && on && (item.state.attributes.supported_color_modes || []).some((m) => m !== "onoff");
+    const toggle = async (event) => {
+      const button = event.currentTarget;
+      if (this._config.confirm && this._ask !== item.id) return this._setAsk(item.id);
+      this._ask = null;
+      button.disabled = true;
+      try {
+        await hass.callService(item.domain, on ? "turn_off" : "turn_on", { entity_id: item.id });
+      } catch {
+        // Home Assistant has already shown the reason.
+      } finally {
+        button.disabled = false;
+        this._seen = null;
+        this._update();
+      }
+    };
+    if (this._ask === item.id && !off) {
+      const values = { e: item.name, s: this._config.name || site.name };
+      return h("div", { class: "row ask", role: "group" },
+        h("span", {}, t(hass, on ? "confirmOff" : "confirmOn", values)),
+        h("button", { class: "act", onclick: () => this._setAsk(null, item.id) }, t(hass, "cancel")),
+        h("button", { class: "act first", "data-key": `${item.id}#yes`, onclick: toggle }, t(hass, on ? "turnOff" : "turnOn")));
+    }
+    const dim = h("input", { type: "range", min: 1, max: 100, "data-key": `${item.id}#dim`,
+      "aria-label": t(hass, "brightness", { e: item.name }), value: Math.round((item.state.attributes.brightness || 255) / 2.55),
+      oninput: () => { this._dragging = true; },
+      onchange: async (event) => {
+        this._dragging = false;
+        try {
+          await hass.callService("light", "turn_on", { entity_id: item.id, brightness_pct: Number(event.target.value) });
+        } catch {
+          this._seen = null;
+          this._update();
+        }
+      } });
+    return h("div", { class: `row${on ? " lit" : ""}` },
+      h("button", { class: "open", "data-key": `${item.id}#open`, onclick: () => moreInfo(this, item.id) }, this.icon(item), h("span", {}, item.name)),
+      dims && dim,
+      h("button", { class: "switch", role: "switch", "aria-checked": String(on), "aria-label": item.name, "data-key": item.id, disabled: off, onclick: toggle }));
+  }
+}
+
+class RsmSiteMiniCard extends RsmCard {
+  static extraFields = [{ name: "show", selector: { entity: { multiple: true, filter: { integration: "site_link" } } } }];
+  getCardSize() {
+    return 1;
+  }
+  build(site) {
+    const alerts = site.readings.filter((i) => i.alert).length;
+    const picked = this._config.show
+      ? this._config.show.map((id) => [...site.readings, ...site.controls].find((i) => i.id === id)).filter(Boolean)
+      : site.readings.filter((i) => i.state.attributes.device_class === "temperature").slice(0, 1);
+    return h("ha-card", {}, h("div", { class: "mini" }, this.header(site),
+      h("div", { class: "chips" },
+        alerts > 0 && h("span", { class: "alert" }, t(this._hass, "alerts", { n: alerts })),
+        picked.map((i) => h("span", { title: i.name }, this.text(i))))));
+  }
+}
+TEXT.en.f_show = "Values to show";
+TEXT.sv.f_show = "Värden som visas";
+
+class RsmPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._main = h("main");
+    this._menu = h("ha-menu-button");
+    this._title = h("h1", {}, "Remote Site Monitor");
+    this._cards = new Map();
+    this.shadowRoot.append(h("style", {}, `${STYLE}
+      :host { min-height: 100vh; background: var(--primary-background-color); color: var(--primary-text-color); }
+      header { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 0 16px; background: var(--app-header-background-color, var(--primary-color)); color: var(--app-header-text-color, #fff); }
+      h1 { margin: 0; font-size: 20px; font-weight: 400; } main { max-width: 1200px; margin: 0 auto; padding: 24px 16px 48px; }
+      .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 16px; } .bar h2 { flex: 1 1 200px; margin: 0; font-size: 22px; font-weight: 500; }
+      .sites { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 16px; align-items: start; margin-bottom: 32px; }
+      ul { list-style: none; margin: 0; padding: 0 16px 16px; } li { display: flex; gap: 12px; align-items: center; min-height: 40px; }
+    `), h("header", {}, this._menu, this._title), this._main);
+  }
+  set narrow(value) { this._menu.narrow = value; }
+  set panel(_) {}
+  set route(_) {}
+  set hass(hass) {
+    this._hass = hass;
+    this._menu.hass = hass;
+    const main = links(hass, "main");
+    const remote = links(hass, "remote");
+    const seen = [hass.language, ...main.map((id) => id + hass.states[id].state), ...remote.map((id) => id + hass.states[id].last_updated)].join("|");
+    if (seen !== this._seen) {
+      this._seen = seen;
+      this._build(main, remote);
+    }
+    for (const card of this._cards.values()) card.hass = hass;
+  }
+  _build(main, remote) {
+    const hass = this._hass;
+    for (const id of this._cards.keys()) if (![...main].includes(id)) this._cards.delete(id);
+    for (const id of main) {
+      if (this._cards.has(id)) continue;
+      const card = document.createElement("rsm-site-card");
+      card.setConfig({ entity: id, details: true });
+      this._cards.set(id, card);
+    }
+    const online = main.filter((id) => hass.states[id].state === "on").length;
+    this._main.replaceChildren(
+      h("div", { class: "bar" },
+        h("h2", {}, main.length ? t(hass, "summary", { n: online, m: main.length }) : remote.length ? t(hass, "main") : t(hass, "noSites")),
+        h("button", { class: "act", onclick: () => go("/config/integrations/integration/site_link") }, t(hass, "manage")),
+        h("button", { class: "act first", onclick: () => go("/config/integrations/dashboard/add?domain=site_link") }, t(hass, "add"))),
+      ...(main.length ? [h("div", { class: "sites" }, main.map((id) => this._cards.get(id)))] : []),
+      ...(remote.length ? [h("div", { class: "sites" }, remote.map((id) => this._remote(id)))] : []));
+  }
+  _remote(id) {
+    const hass = this._hass;
+    const site = readSite(hass, id);
+    if (!site) return h("span");
+    const { share = [], control = [] } = site.online.attributes;
+    const [tone, icon, status] = describe(hass, site.online);
+    const entry = { config_entry_id: site.online.attributes.config_entry_id };
+    const act = (service, data) => hass.callService("site_link", service, { ...entry, ...data }).catch(() => {});
+    const hours = h("select", { "aria-label": t(hass, "again"), onchange: (e) => act("pause", { hours: Number(e.target.value) }) },
+      h("option", { value: "", disabled: true, selected: true }, `${t(hass, "again")}…`),
+      [1, 2, 4, 8, 12, 24, 48].map((n) => h("option", { value: n }, t(hass, "hours", { n }))));
+    const list = (title, ids) => [h("h3", {}, title), h("ul", {}, ids.length
+      ? ids.map((e) => h("li", {}, hass.states[e]?.attributes.friendly_name || e))
+      : h("li", {}, t(hass, "nothing")))];
+    return h("ha-card", {},
+      h("div", { class: `head ${tone}` },
+        h("span", { class: "badge" }, h("ha-icon", { icon })),
+        h("span", { class: "who" }, h("div", { class: "name" }, site.online.state === "on" ? t(hass, "mainOf", { s: site.name }) : site.name),
+          h("div", { class: "sub" }, status))),
+      timeline(hass, id),
+      h("div", { class: "actions" }, h("button", { class: "act first", onclick: () => act("reconnect") }, t(hass, "reconnect")), hours),
+      list(t(hass, "allowed", { s: site.name }), control),
+      list(t(hass, "shared", { s: site.name }), share.filter((e) => !control.includes(e))));
+  }
+}
+
+for (const [name, type] of [["rsm-site-card", RsmSiteCard], ["rsm-site-mini-card", RsmSiteMiniCard], ["rsm-panel", RsmPanel]])
+  if (!customElements.get(name)) customElements.define(name, type);
+
+window.customCards = window.customCards || [];
+const lang = (document.documentElement.lang || navigator.language || "en").slice(0, 2);
+for (const [type, name, key] of [["rsm-site-card", "Remote Site", "d_full"], ["rsm-site-mini-card", "Remote Site Mini", "d_mini"]])
+  if (!window.customCards.some((c) => c.type === type))
+    window.customCards.push({ type, name, description: (TEXT[lang] || TEXT.en)[key], preview: true });

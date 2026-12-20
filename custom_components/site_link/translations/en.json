@@ -1,0 +1,206 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "What is this Home Assistant?",
+        "description": "Set up the main site first, then repeat this on the remote site.",
+        "menu_options": {
+          "main": "Main site: monitor other sites from here",
+          "remote": "Remote site: connect to my main site"
+        }
+      },
+      "main": {
+        "title": "Connect the remote site",
+        "description": "On the remote site, add **{integration}**, choose *Remote site* and enter this address:\n\n**{url}**\n\nThe QR code holds only the address, no secret. Pairing closes in {minutes} minutes.\n\nContinue when the remote site shows a code.",
+        "data": {
+          "qr": "Address as QR code"
+        }
+      },
+      "code": {
+        "title": "Enter the code",
+        "description": "Enter the code shown on the remote site. No code there? Cancel: someone else may be trying to connect.\n\nAttempts left: {attempts}",
+        "data": {
+          "code": "Pairing code"
+        }
+      },
+      "approve": {
+        "title": "Approve “{name}”?",
+        "description": "The code matches. **{name}** will show what is chosen on that site, and gets no access to this Home Assistant.\n\nWhat you can control from here is also approved there. You can remove the site at any time."
+      },
+      "remote": {
+        "title": "Connect to your main site",
+        "description": "The address is shown on the main site. You choose what to share after the main site has approved this one.",
+        "data": {
+          "name": "Name of this site",
+          "url": "Main site address"
+        }
+      },
+      "reconfigure": {
+        "title": "Change the address",
+        "description": "Only the main site you already paired with is accepted at the new address.",
+        "data": {
+          "url": "Main site address"
+        }
+      },
+      "share": {
+        "title": "What should “{name}” see?",
+        "description": "Nothing is shared until you choose it. Motion and presence can reveal when nobody is here.\n\nOnly the lights, switches and plugs you approve for control can be turned on or off from {name}. Check what a switch really controls before you approve it.",
+        "data": {
+          "share": "Show on the main site",
+          "control": "Approve for control from the main site"
+        },
+        "data_description": {
+          "control": "These are also shown. Everything else can only be read."
+        }
+      }
+    },
+    "progress": {
+      "approval": "Enter this code on your main site:\n\n# {code}\n\nConnected to **{name}**. If that isn't your main site, close this now."
+    },
+    "error": {
+      "invalid_url": "Enter an address that starts with https://. Plain http:// works only for local addresses.",
+      "cannot_connect": "Couldn't reach the main site. Check the address, and that the pairing step is open there.",
+      "wrong_code": "No waiting site has that code.",
+      "same_site": "That is the address of this Home Assistant. Enter the address of the other one.",
+      "not_the_same_site": "Your main site didn't answer at this address."
+    },
+    "abort": {
+      "no_url": "This Home Assistant has no address that can be reached. Turn on remote access or set an address under Settings > System > Network.",
+      "window_closed": "The pairing time ran out. Nothing was paired. Start again here, then get a new code on the remote site.",
+      "too_many_attempts": "Too many wrong codes. Nothing was paired. Start again to get a new code.",
+      "site_gone": "The remote site is no longer waiting. Nothing was paired. Start again on both sites.",
+      "connection_lost": "The connection to the main site was lost. Start again on both sites.",
+      "rejected": "The main site didn't approve the pairing, or the time ran out.",
+      "paired_again": "The sites were paired again. The existing connection is used.",
+      "nothing_to_change": "The address is set on the remote site. There is nothing to change here.",
+      "reconfigure_successful": "The address was changed."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "online": {
+        "name": "Site online"
+      }
+    },
+    "sensor": {
+      "connected_since": {
+        "name": "Connected since"
+      },
+      "last_contact": {
+        "name": "Last contact"
+      },
+      "disconnects": {
+        "name": "Disconnects"
+      },
+      "source": {
+        "name": "Source address"
+      },
+      "latency": {
+        "name": "Response time"
+      },
+      "status": {
+        "name": "Connection status",
+        "state": {
+          "connected": "Connected",
+          "connecting": "Connecting",
+          "waiting": "Waiting to try again",
+          "offline": "Connection lost",
+          "paused": "Paused",
+          "revoked": "Pairing ended"
+        }
+      },
+      "next_attempt": {
+        "name": "Next attempt"
+      }
+    },
+    "button": {
+      "reconnect": {
+        "name": "Reconnect now"
+      }
+    }
+  },
+  "issues": {
+    "revoked": {
+      "title": "{name} ended the pairing",
+      "description": "This site has stopped connecting to {name}. If you removed it there yourself, delete the connection here or pair again. If you didn't, check who has administrator access to {name}."
+    },
+    "site_left": {
+      "title": "{name} was removed at the remote site",
+      "description": "Someone deleted the connection on {name}, so it will stay offline. Delete it here too, or pair again."
+    },
+    "duplicate_site": {
+      "title": "Two copies of {name} are connecting",
+      "description": "Two running Home Assistants use the identity of {name}, for example after a backup was restored on a second machine. Turn off the copy. If you don't know of one, remove {name} here: a backup may have leaked."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "What should “{name}” see?",
+        "description": "Nothing is shared until you choose it. Motion and presence can reveal when nobody is here.\n\nOnly the lights, switches and plugs you approve for control can be turned on or off from {name}. Check what a switch really controls before you approve it.",
+        "data": {
+          "share": "Show on the main site",
+          "control": "Approve for control from the main site"
+        },
+        "data_description": {
+          "control": "These are also shown. Everything else can only be read."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "offline": {
+      "message": "{name} is offline. Nothing was changed."
+    },
+    "no_answer": {
+      "message": "{name} did not answer in time. Check the current state before you try again."
+    },
+    "not_allowed": {
+      "message": "{name} does not allow this. Control is approved on the remote site."
+    },
+    "too_old": {
+      "message": "{name} refused the command because it arrived too late."
+    },
+    "unavailable": {
+      "message": "The device is not available at {name}."
+    },
+    "failed": {
+      "message": "{name} could not carry out the command."
+    },
+    "cannot_dial": {
+      "message": "{name} is offline, and only the remote site can make the connection. Use Reconnect now there."
+    },
+    "unknown_site": {
+      "message": "That site is not set up or not loaded."
+    },
+    "pause_on_remote": {
+      "message": "A pause is set on the remote site, because that is the side that connects."
+    }
+  },
+  "services": {
+    "reconnect": {
+      "name": "Reconnect now",
+      "description": "Makes a new connection at once, also when the connection is paused.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Site",
+          "description": "The paired site."
+        }
+      }
+    },
+    "pause": {
+      "name": "Pause and try again later",
+      "description": "Disconnects this remote site and tries again after the given number of hours. A restart of Home Assistant ends the pause.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Site",
+          "description": "The paired site."
+        },
+        "hours": {
+          "name": "Hours",
+          "description": "How long to wait."
+        }
+      }
+    }
+  }
+}

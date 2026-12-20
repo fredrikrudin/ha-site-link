@@ -1,0 +1,206 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Vad är den här Home Assistant?",
+        "description": "Börja med huvudplatsen och gör sedan samma sak på fjärrplatsen.",
+        "menu_options": {
+          "main": "Huvudplats: övervaka andra platser härifrån",
+          "remote": "Fjärrplats: anslut till min huvudplats"
+        }
+      },
+      "main": {
+        "title": "Anslut fjärrplatsen",
+        "description": "Lägg till **{integration}** på fjärrplatsen, välj *Fjärrplats* och ange den här adressen:\n\n**{url}**\n\nQR-koden innehåller bara adressen, ingen hemlighet. Parkopplingen stängs om {minutes} minuter.\n\nFortsätt när fjärrplatsen visar en kod.",
+        "data": {
+          "qr": "Adressen som QR-kod"
+        }
+      },
+      "code": {
+        "title": "Ange koden",
+        "description": "Ange koden som visas på fjärrplatsen. Visas ingen kod där? Avbryt: någon annan kan försöka ansluta.\n\nFörsök kvar: {attempts}",
+        "data": {
+          "code": "Parkopplingskod"
+        }
+      },
+      "approve": {
+        "title": "Godkänn ”{name}”?",
+        "description": "Koden stämmer. **{name}** visar det som väljs på den platsen och får ingen åtkomst till den här Home Assistant.\n\nVad du kan styra härifrån godkänns också där. Du kan ta bort platsen när som helst."
+      },
+      "remote": {
+        "title": "Anslut till din huvudplats",
+        "description": "Adressen visas på huvudplatsen. Du väljer vad som delas efter att huvudplatsen har godkänt den här platsen.",
+        "data": {
+          "name": "Namn på den här platsen",
+          "url": "Huvudplatsens adress"
+        }
+      },
+      "reconfigure": {
+        "title": "Ändra adressen",
+        "description": "Bara huvudplatsen som du redan har parkopplat godtas på den nya adressen.",
+        "data": {
+          "url": "Huvudplatsens adress"
+        }
+      },
+      "share": {
+        "title": "Vad ska ”{name}” se?",
+        "description": "Inget delas förrän du väljer det. Rörelse och närvaro kan avslöja när ingen är här.\n\nBara lampor, strömbrytare och uttag som du godkänner för styrning kan slås på eller av från {name}. Kontrollera vad en strömbrytare verkligen styr innan du godkänner den.",
+        "data": {
+          "share": "Visa på huvudplatsen",
+          "control": "Godkänn för styrning från huvudplatsen"
+        },
+        "data_description": {
+          "control": "De visas också. Allt annat kan bara läsas."
+        }
+      }
+    },
+    "progress": {
+      "approval": "Ange den här koden på huvudplatsen:\n\n# {code}\n\nAnsluten till **{name}**. Om det inte är din huvudplats, stäng det här nu."
+    },
+    "error": {
+      "invalid_url": "Ange en adress som börjar med https://. Vanlig http:// fungerar bara för lokala adresser.",
+      "cannot_connect": "Huvudplatsen kunde inte nås. Kontrollera adressen och att parkopplingen är öppen där.",
+      "wrong_code": "Ingen väntande plats har den koden.",
+      "same_site": "Det är adressen till den här Home Assistant. Ange adressen till den andra.",
+      "not_the_same_site": "Din huvudplats svarade inte på den här adressen."
+    },
+    "abort": {
+      "no_url": "Den här Home Assistant har ingen adress som går att nå. Slå på fjärråtkomst eller ange en adress under Inställningar > System > Nätverk.",
+      "window_closed": "Tiden för parkoppling gick ut. Inget parkopplades. Börja om här och hämta en ny kod på fjärrplatsen.",
+      "too_many_attempts": "För många felaktiga koder. Inget parkopplades. Börja om för att få en ny kod.",
+      "site_gone": "Fjärrplatsen väntar inte längre. Inget parkopplades. Börja om på båda platserna.",
+      "connection_lost": "Anslutningen till huvudplatsen bröts. Börja om på båda platserna.",
+      "rejected": "Huvudplatsen godkände inte parkopplingen, eller så gick tiden ut.",
+      "paired_again": "Platserna parkopplades igen. Den befintliga anslutningen används.",
+      "nothing_to_change": "Adressen ställs in på fjärrplatsen. Det finns inget att ändra här.",
+      "reconfigure_successful": "Adressen ändrades."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "online": {
+        "name": "Plats online"
+      }
+    },
+    "sensor": {
+      "connected_since": {
+        "name": "Ansluten sedan"
+      },
+      "last_contact": {
+        "name": "Senaste kontakt"
+      },
+      "disconnects": {
+        "name": "Avbrott"
+      },
+      "source": {
+        "name": "Källadress"
+      },
+      "latency": {
+        "name": "Svarstid"
+      },
+      "status": {
+        "name": "Anslutningsstatus",
+        "state": {
+          "connected": "Ansluten",
+          "connecting": "Ansluter",
+          "waiting": "Väntar på nästa försök",
+          "offline": "Anslutningen bruten",
+          "paused": "Pausad",
+          "revoked": "Parkopplingen avslutad"
+        }
+      },
+      "next_attempt": {
+        "name": "Nästa försök"
+      }
+    },
+    "button": {
+      "reconnect": {
+        "name": "Återanslut nu"
+      }
+    }
+  },
+  "issues": {
+    "revoked": {
+      "title": "{name} avslutade parkopplingen",
+      "description": "Den här platsen har slutat ansluta till {name}. Om du själv tog bort den där, ta bort anslutningen här eller parkoppla igen. Annars bör du kontrollera vem som har administratörsåtkomst till {name}."
+    },
+    "site_left": {
+      "title": "{name} togs bort på fjärrplatsen",
+      "description": "Någon tog bort anslutningen på {name}, så den förblir offline. Ta bort den även här, eller parkoppla igen."
+    },
+    "duplicate_site": {
+      "title": "Två kopior av {name} ansluter",
+      "description": "Två Home Assistant som körs använder identiteten för {name}, till exempel efter att en säkerhetskopia har återställts på en annan maskin. Stäng av kopian. Om du inte känner till någon kopia, ta bort {name} här: en säkerhetskopia kan ha läckt."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Vad ska ”{name}” se?",
+        "description": "Inget delas förrän du väljer det. Rörelse och närvaro kan avslöja när ingen är här.\n\nBara lampor, strömbrytare och uttag som du godkänner för styrning kan slås på eller av från {name}. Kontrollera vad en strömbrytare verkligen styr innan du godkänner den.",
+        "data": {
+          "share": "Visa på huvudplatsen",
+          "control": "Godkänn för styrning från huvudplatsen"
+        },
+        "data_description": {
+          "control": "De visas också. Allt annat kan bara läsas."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "offline": {
+      "message": "{name} är offline. Inget ändrades."
+    },
+    "no_answer": {
+      "message": "{name} svarade inte i tid. Kontrollera läget innan du försöker igen."
+    },
+    "not_allowed": {
+      "message": "{name} tillåter inte detta. Styrning godkänns på fjärrplatsen."
+    },
+    "too_old": {
+      "message": "{name} avvisade kommandot eftersom det kom fram för sent."
+    },
+    "unavailable": {
+      "message": "Enheten är inte tillgänglig på {name}."
+    },
+    "failed": {
+      "message": "{name} kunde inte utföra kommandot."
+    },
+    "cannot_dial": {
+      "message": "{name} är offline, och bara fjärrplatsen kan upprätta anslutningen. Använd Återanslut nu där."
+    },
+    "unknown_site": {
+      "message": "Platsen är inte konfigurerad eller inte inläst."
+    },
+    "pause_on_remote": {
+      "message": "Paus ställs in på fjärrplatsen, eftersom det är den sidan som ansluter."
+    }
+  },
+  "services": {
+    "reconnect": {
+      "name": "Återanslut nu",
+      "description": "Upprättar en ny anslutning direkt, även när anslutningen är pausad.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Plats",
+          "description": "Den parkopplade platsen."
+        }
+      }
+    },
+    "pause": {
+      "name": "Pausa och försök igen senare",
+      "description": "Kopplar från den här fjärrplatsen och försöker igen efter angivet antal timmar. En omstart av Home Assistant avslutar pausen.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Plats",
+          "description": "Den parkopplade platsen."
+        },
+        "hours": {
+          "name": "Timmar",
+          "description": "Hur länge den ska vänta."
+        }
+      }
+    }
+  }
+}
