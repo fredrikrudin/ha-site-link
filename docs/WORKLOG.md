@@ -2,6 +2,11 @@
 
 What was done, why, and what is still unknown. Newest first.
 
+## 2026-12-20: documentation
+
+**Added**
+- "Before you start: a safe setup" in the README: Nabu Casa on the main site, MFA in Home Assistant for administrators on both sites, and how to avoid being locked out.
+
 ## 2026-12-20: 0.4.0
 
 **Added**

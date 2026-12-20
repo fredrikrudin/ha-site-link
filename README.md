@@ -8,6 +8,47 @@ Only the main site must be reachable, for example through Nabu Casa. The remote 
 
 ![Status page on the main site, on a paused remote site, and on a phone](docs/preview.png)
 
+## Before you start: a safe setup
+
+Remote Site Monitor relies on two things it does not provide itself. Set them up first.
+
+| | Needed for | Where |
+|---|---|---|
+| **Nabu Casa** (Home Assistant Cloud), or your own HTTPS address | The main site, so that remote sites can reach it | Main site: Settings > Home Assistant Cloud > Remote access |
+| **Multi-factor authentication (MFA)** | Every administrator, on both sites | Each user's Profile > Security > Multi-factor authentication |
+
+### Nabu Casa on the main site
+
+The remote site connects out to the main site, so only the main site has to be reachable. Nabu Casa is the recommended way:
+
+- **No open ports** in the router, and it works behind 4G and CGNAT.
+- **A valid certificate** that renews itself. Remote Site Monitor refuses addresses without one, except local addresses for testing.
+- **Encrypted all the way.** Nabu Casa passes the traffic on without being able to read it.
+
+The remote site needs no subscription, only outgoing internet access.
+
+Your own domain with a reverse proxy also works. Then let the proxy pass on only `/api/site_link/`, so that the rest of Home Assistant is not exposed. Avoid opening port 8123 directly.
+
+**Nabu Casa makes the login page of the main site reachable from the whole internet**, also when Remote Site Monitor is not used. That is why MFA matters.
+
+### MFA in Home Assistant
+
+Home Assistant has a built-in authenticator, which works with any app that shows 6-digit codes, such as Microsoft Authenticator, Google Authenticator, 1Password or Bitwarden. It is turned on per user.
+
+1. Open your **Profile** (your name at the bottom of the sidebar) > **Security**.
+2. Under **Multi-factor authentication modules**, turn on **Authenticator app**.
+3. Scan the QR code with the app, and enter a code to confirm.
+
+From then on, logging in to that user asks for a code after the password.
+
+**On the main site,** turn it on for every administrator. Anyone who can log in there as an administrator can use everything your remote sites have approved.
+
+**On the remote site,** turn it on for the user who will approve changes from the main site. Without it, what is shared can only be changed at the remote site itself. Do it before you leave a site that is far away, and check that its clock is right, since codes depend on the time.
+
+The same register protects both the user's login and the changes. Remote Site Monitor stores no secrets of its own for this.
+
+**Keep the recovery option.** If you lose the phone with the app, you can no longer log in as that user. Keep a second administrator without MFA that is only used locally, or save the app's backup, so that you can't be locked out of a site that is far away.
+
 ## Install
 
 On **both** sites:
@@ -184,6 +225,7 @@ actions:
 - **Pairing** is possible only while the wizard is open, for at most 5 minutes. The code is entered on the main site, so nobody can guess it from the internet. Five wrong codes close the window.
 - **Every connection** is authenticated in both directions with keys exchanged while pairing (Noise protocol, inside TLS). A new address needs no new pairing, and another server at the old address is refused.
 - **The remote site decides.** It checks every command against its own approved list. Only on, off, brightness and color are possible, and commands older than 15 seconds are refused.
+- **Nabu Casa and MFA** are part of a safe setup. See [Before you start](#before-you-start-a-safe-setup).
 - **Changes from the main site** are checked by the remote site against its own authenticator register. One code gives one change and works once. After five wrong codes there is a lock of 15 minutes, which doubles up to a day.
 - **Enter codes only on a main site you trust.** If it were hijacked, it could use the code you type for another change than the one you chose, or together with your password to log in to the remote site while the code is valid.
 - **Revoke** a site by deleting it on the main site. A remote site that was removed or copied shows up under Repairs.
