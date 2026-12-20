@@ -100,6 +100,11 @@ class Mirror:
         listeners.add(listener)
         return lambda: listeners.discard(listener)
 
+    @property
+    def complete(self) -> bool:
+        """Return if the last list has arrived completely."""
+        return not self._incoming
+
     @callback
     def start(self) -> None:
         """Forget a list that was cut off when the last connection ended."""
@@ -114,7 +119,7 @@ class Mirror:
         if entity.platform != known.platform:
             return
         self.entities[entity.id] = entity
-        self._notify(entity.id)
+        self.notify(entity.id)
 
     @callback
     def handle_snapshot(self, message: Mapping[str, Any]) -> None:
@@ -146,10 +151,11 @@ class Mirror:
                 add(sorted(new))
         self._added |= wanted
         for id_ in self.entities:
-            self._notify(id_)
+            self.notify(id_)
 
     @callback
-    def _notify(self, id_: str) -> None:
+    def notify(self, id_: str) -> None:
+        """Update one entity."""
         for listener in list(self._listeners.get(id_, ())):
             listener()
 

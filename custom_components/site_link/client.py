@@ -50,6 +50,7 @@ from .const import (
 )
 from .hub import Hub
 from .manage import Manager, async_can_manage
+from .picture import PictureSender
 from .share import Sharer
 from .state import LinkState, Status
 
@@ -267,6 +268,7 @@ class MainLink(LinkState):
             self._channel = channel
             sharer = self._sharer = Sharer(self.hass, self.entry, channel)
             manager = Manager(self.hass, self.entry, channel, self.hub.checker)
+            pictures = PictureSender(self.hass, self.entry, channel, sharer)
             sharer.set_clock(welcome.get("time"))
             self.set_online()
             sending = self.hass.async_create_background_task(
@@ -274,14 +276,19 @@ class MainLink(LinkState):
                 "site_link sharing",
             )
             try:
-                await self._listen(channel, sharer, manager)
+                await self._listen(channel, sharer, manager, pictures)
             finally:
                 self._sharer = None
                 sending.cancel()
                 sharer.stop()
+                pictures.stop()
 
     async def _listen(
-        self, channel: SecureChannel, sharer: Sharer, manager: Manager
+        self,
+        channel: SecureChannel,
+        sharer: Sharer,
+        manager: Manager,
+        pictures: PictureSender,
     ) -> None:
         """Handle messages, and check that the main site still answers."""
         ping_sent: float | None = None
@@ -303,6 +310,8 @@ class MainLink(LinkState):
                 sharer.handle_command(message)
             elif message["type"] in ("manage_open", "manage_save", "manage_remove"):
                 manager.handle(message)
+            elif message["type"] == "take_picture":
+                pictures.handle(message)
             elif message["type"] == "test":
                 await channel.send(
                     "result", id=message.get("id"), error=None, time=time.time()

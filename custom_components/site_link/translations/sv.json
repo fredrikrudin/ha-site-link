@@ -50,7 +50,7 @@
       },
       "share": {
         "title": "Vad ska ”{name}” se?",
-        "description": "Inget delas förrän du väljer det. Rörelse och närvaro kan avslöja när ingen är här.\n\nBara lampor, strömbrytare och uttag som du godkänner för styrning kan slås på eller av från {name}. Kontrollera vad en strömbrytare verkligen styr innan du godkänner den.",
+        "description": "Inget delas förrän du väljer det. Rörelse och närvaro kan avslöja när ingen är här.\n\nBara lampor, strömbrytare och uttag som du godkänner för styrning kan slås på eller av från {name}. Kontrollera vad en strömbrytare verkligen styr innan du godkänner den.\n\nKameror skickar en stillbild när någon på huvudplatsen ber om den. De kan visa när ingen är här, och vem som är här.",
         "data": {
           "share": "Visa på huvudplatsen",
           "control": "Godkänn för styrning från huvudplatsen"
@@ -61,7 +61,7 @@
       },
       "approver": {
         "title": "Ändra detta senare från ”{name}”?",
-        "description": "Användbart om platsen ligger långt bort. Då kan du lägga till och ta bort det som delas från {name}. För att lägga till krävs en kod från din autentiseringsapp, och koden kontrolleras här.\n\nDet är appen som en användare i **den här** Home Assistant har slagit på under Profil > Säkerhet > Multifaktorautentisering. Finns ingen att välja? Slå på det där först och kom sedan tillbaka under Konfigurera.\n\nAtt ta bort kräver ingen kod. Lås, larmpaneler och kameror kan inte delas.",
+        "description": "Användbart om platsen ligger långt bort. Då kan du lägga till och ta bort det som delas från {name}. För att lägga till krävs en kod från din autentiseringsapp, och koden kontrolleras här.\n\nDet är appen som en användare i **den här** Home Assistant har slagit på under Profil > Säkerhet > Multifaktorautentisering. Finns ingen att välja? Slå på det där först och kom sedan tillbaka under Konfigurera.\n\nAtt ta bort kräver ingen kod. Lås och larmpaneler kan inte delas. Kameror kan tas bort därifrån, men bara läggas till här.",
         "data": {
           "approver": "Vems kod som godtas",
           "code": "Kod från appen, för att testa den nu"
@@ -134,6 +134,11 @@
       "reconnect": {
         "name": "Återanslut nu"
       }
+    },
+    "switch": {
+      "save_data": {
+        "name": "Spara data"
+      }
     }
   },
   "issues": {
@@ -171,7 +176,7 @@
       },
       "share": {
         "title": "Vad ska ”{name}” se?",
-        "description": "Inget delas förrän du väljer det. Rörelse och närvaro kan avslöja när ingen är här.\n\nBara lampor, strömbrytare och uttag som du godkänner för styrning kan slås på eller av från {name}. Kontrollera vad en strömbrytare verkligen styr innan du godkänner den.",
+        "description": "Inget delas förrän du väljer det. Rörelse och närvaro kan avslöja när ingen är här.\n\nBara lampor, strömbrytare och uttag som du godkänner för styrning kan slås på eller av från {name}. Kontrollera vad en strömbrytare verkligen styr innan du godkänner den.\n\nKameror skickar en stillbild när någon på huvudplatsen ber om den. De kan visa när ingen är här, och vem som är här.",
         "data": {
           "share": "Visa på huvudplatsen",
           "control": "Godkänn för styrning från huvudplatsen"
@@ -182,7 +187,7 @@
       },
       "approver": {
         "title": "Ändra detta senare från ”{name}”?",
-        "description": "Användbart om platsen ligger långt bort. Då kan du lägga till och ta bort det som delas från {name}. För att lägga till krävs en kod från din autentiseringsapp, och koden kontrolleras här.\n\nDet är appen som en användare i **den här** Home Assistant har slagit på under Profil > Säkerhet > Multifaktorautentisering. Finns ingen att välja? Slå på det där först och kom sedan tillbaka under Konfigurera.\n\nAtt ta bort kräver ingen kod. Lås, larmpaneler och kameror kan inte delas.",
+        "description": "Användbart om platsen ligger långt bort. Då kan du lägga till och ta bort det som delas från {name}. För att lägga till krävs en kod från din autentiseringsapp, och koden kontrolleras här.\n\nDet är appen som en användare i **den här** Home Assistant har slagit på under Profil > Säkerhet > Multifaktorautentisering. Finns ingen att välja? Slå på det där först och kom sedan tillbaka under Konfigurera.\n\nAtt ta bort kräver ingen kod. Lås och larmpaneler kan inte delas. Kameror kan tas bort därifrån, men bara läggas till här.",
         "data": {
           "approver": "Vems kod som godtas",
           "code": "Kod från appen, för att testa den nu"
@@ -222,6 +227,12 @@
     },
     "pause_on_remote": {
       "message": "Paus ställs in på fjärrplatsen, eftersom det är den sidan som ansluter."
+    },
+    "too_soon": {
+      "message": "En bild togs alldeles nyss. Vänta lite och försök igen."
+    },
+    "no_picture": {
+      "message": "Kameran på {name} gav ingen bild."
     }
   },
   "services": {
@@ -258,6 +269,10 @@
           "description": "Den parkopplade platsen."
         }
       }
+    },
+    "new_picture": {
+      "name": "Ny bild",
+      "description": "Ber fjärrplatsen om en ny stillbild från en kamera."
     }
   },
   "selector": {

@@ -16,6 +16,7 @@ from .check import async_test
 from .const import CONF_CONTROL, CONF_SHARE, DOMAIN
 from .hub import Site
 from .manage import ManageError, catalog, change_sharing
+from .mirror import mirror_unique_id
 from .state import LinkState
 
 _IDS = [str]
@@ -71,7 +72,7 @@ async def ws_open(
         if isinstance(site := entry.runtime_data, Site):
             items = await site.async_manage_open(msg.get("code", ""))
         else:
-            items = catalog(hass, entry)
+            items = catalog(hass, entry, local=True)
     except ManageError as err:
         connection.send_error(msg["id"], str(err), str(err))
         return
@@ -98,7 +99,7 @@ async def ws_save(
         if isinstance(site := entry.runtime_data, Site):
             await site.async_manage("manage_save", share=share, control=control)
         else:
-            change_sharing(hass, entry, share, control)
+            change_sharing(hass, entry, share, control, local=True)
     except ManageError as err:
         connection.send_error(msg["id"], str(err), str(err))
         return
@@ -205,12 +206,43 @@ async def ws_test(
     connection.send_result(msg["id"], await async_test(hass, link))
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "site_link/picture",
+        vol.Required("entity_id"): str,
+        vol.Optional("new", default=False): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_picture(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Make sure there is a picture, and tell when it was taken."""
+    if not connection.user.permissions.check_entity(msg["entity_id"], POLICY_READ):
+        raise Unauthorized
+    entity = er.async_get(hass).async_get(msg["entity_id"])
+    try:
+        if not entity or entity.platform != DOMAIN or entity.domain != "camera":
+            raise ManageError("unknown_site")
+        entry = _entry(hass, {"entry_id": entity.config_entry_id})
+    except ManageError as err:
+        connection.send_error(msg["id"], str(err), str(err))
+        return
+    remote_id = entity.unique_id.removeprefix(mirror_unique_id(entry, ""))
+    error = await entry.runtime_data.async_picture(remote_id, msg["new"])
+    picture = entry.runtime_data.pictures.get(remote_id)
+    connection.send_result(
+        msg["id"], {"taken": picture.taken if picture else None, "problem": error}
+    )
+
+
 @callback
 def async_register_commands(hass: HomeAssistant) -> None:
     """Register the commands."""
     for command in (
         ws_list,
         ws_open,
+        ws_picture,
         ws_save,
         ws_remove,
         ws_subscribe_status,

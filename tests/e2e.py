@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hmac
+import io
 import json
 from pathlib import Path
 import re
@@ -19,6 +20,7 @@ import tempfile
 import time
 
 import aiohttp
+from PIL import Image
 
 REPO = Path(__file__).resolve().parent.parent
 CLIENT_ID = "http://e2e.local/"
@@ -412,6 +414,9 @@ async def check_manage(main: Server, remote: Server) -> None:
     }  # fmt: skip
     assert "secret-value" not in json.dumps(items)
     assert not [i for i in found if "rsm_" in i or i.startswith("input_")]
+    assert not [i for i in found if i.startswith("camera.")]
+    cheat = {"share": ["camera.demo"], "control": []}
+    assert await ask("save", **cheat) == "not_allowed"
     bad = {"share": ["input_boolean.pump"], "control": []}
     assert await ask("save", **bad) == "not_allowed"
     assert await ask("save", **change) is None
@@ -519,6 +524,103 @@ async def check_status(main: Server, remote: Server, online: str) -> None:
     print("ok  last seen survives a restart, and a test that works reconnects")
 
 
+async def check_camera(main: Server, remote: Server) -> None:
+    """Still pictures: only when shared, without what the camera adds to the file."""
+    here = (await remote.entries())[0]["entry_id"]
+    there = (await main.entries())[0]["entry_id"]
+    camera, mirror = "camera.yard", "camera.rsm_cabin_yard"
+
+    def paint(color: str) -> None:
+        picture = Image.effect_noise((1920, 1080), 60).convert("RGB")
+        picture.paste(color, (0, 0, 960, 1080))
+        exif = Image.Exif()
+        exif[0x010F] = "SECRET-SERIAL"
+        path = remote.dir / "www" / "yard.jpg"
+        picture.save(path, exif=exif, comment=b"SECRET-COMMENT", quality=95)
+
+    (remote.dir / "www").mkdir(exist_ok=True)
+    paint("red")
+    flow = "config/config_entries/flow"
+    step = await remote.api("POST", flow, {"handler": "local_file"})
+    path = str(remote.dir / "www" / "yard.jpg")
+    step = await remote.api("POST", f"{flow}/{step['flow_id']}", {"file_path": path})
+    assert step["type"] == "create_entry", step
+    await remote.wait_state(camera, "idle", 10)
+
+    async def local(command: str, **data):
+        return await remote.ws_command(
+            f"site_link/sharing/{command}", entry_id=here, **data
+        )
+
+    async def picture(**data):
+        return await main.ws_command("site_link/picture", entity_id=mirror, **data)
+
+    async def content() -> bytes:
+        async with main.http.get(
+            f"{main.url}/api/camera_proxy/{mirror}",
+            headers={"Authorization": f"Bearer {main.token}"},
+        ) as r:
+            return await r.read() if r.status == 200 else b""
+
+    assert await main.state(mirror) == "missing"
+    assert camera in {i["id"] for i in (await local("open"))["items"]}
+    share = ["sensor.indoor", camera]
+    assert await local("save", share=share, control=["light.porch"]) is None
+    await main.wait_state(mirror, "idle", 5)
+    states = json.dumps(await main.api("GET", "states"))
+    token = next(
+        s["attributes"]["access_token"]
+        for s in await remote.api("GET", "states")
+        if s["entity_id"] == camera
+    )
+    assert token not in states
+
+    assert (await picture())["problem"] is None
+    first = await content()
+    with Image.open(io.BytesIO(first)) as image:
+        assert image.format == "JPEG" and image.size == (1280, 720)
+        red, green, _ = image.getpixel((100, 100))
+        assert red > 200 and green < 60
+    assert b"SECRET" in (remote.dir / "www" / "yard.jpg").read_bytes()
+    assert b"SECRET" not in first
+
+    paint("blue")
+    assert (await picture())["problem"] is None
+    assert await content() == first  # not a new one just because someone looks
+    assert (await picture(new=True))["problem"] == "too_soon"
+    await asyncio.sleep(5)
+    both = await asyncio.gather(picture(new=True), picture(new=True))
+    assert [b["problem"] for b in both] == [None, None], both
+    second = await content()
+    assert second != first
+    print(f"ok  still pictures, {len(second) // 1024} kB, without hidden information")
+
+    assert (
+        await call(remote, "switch/turn_on", entity_id="switch.rsm_home_save_data")
+        == 200
+    )
+    await asyncio.sleep(6)
+    assert (await picture(new=True))["problem"] == "too_soon"
+    await asyncio.sleep(25)
+    assert (await picture(new=True))["problem"] is None
+    small = await content()
+    with Image.open(io.BytesIO(small)) as image:
+        assert image.size == (640, 360)
+    assert (
+        await call(remote, "switch/turn_off", entity_id="switch.rsm_home_save_data")
+        == 200
+    )
+    print(f"ok  saving data, {len(small) // 1024} kB")
+
+    assert await main.ws_command(
+        "site_link/sharing/remove", entry_id=there, entities=[camera]
+    ) in (None, "manage_off")
+    assert await local("save", share=["sensor.indoor"], control=["light.porch"]) is None
+    await main.wait_state(mirror, "missing", 5)
+    assert await content() == b""
+    print("ok  a camera that is no longer shared is gone, with its picture")
+
+
 async def check_reconnect(main: Server, remote: Server, online: str) -> None:
     entry = {"config_entry_id": (await remote.entries())[0]["entry_id"]}
     main_entry = {"config_entry_id": (await main.entries())[0]["entry_id"]}
@@ -621,6 +723,7 @@ async def scenario(main: Server, remote: Server) -> None:
 
     await check_sharing(main, remote)
     await check_manage(main, remote)
+    await check_camera(main, remote)
     await check_status(main, remote, online)
     await check_reconnect(main, remote, online)
 

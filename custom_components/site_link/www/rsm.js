@@ -3,7 +3,7 @@
 
 const TEXT = {
   en: {
-    online: "Online", offline: "Connection lost", connecting: "Connecting",
+    online: "Online", offline: "Offline", connecting: "Connecting",
     since: "since {t}", control: "Controls", readings: "Status",
     empty: "Nothing is shared yet. Choose what to share on the remote site.",
     missing: "Choose the “online” sensor of a remote site.",
@@ -13,7 +13,11 @@ const TEXT = {
     waitRemote: "Only the remote site can make the connection. It keeps trying by itself.",
     uptime: "{p}% online in the last 24 hours", uptimeSince: "{p}% online since {t}", now: "just now",
     status: "Connection", next_attempt: "Next attempt",
+    cameras: "Cameras", newPicture: "New picture", taking: "Getting picture…", taken: "Taken {t}", pictureOf: "Picture from {e}", noPicture: "No picture yet",
+    c_too_soon: "Wait a little before the next picture.", c_no_picture: "The camera gave no picture.", c_offline: "Offline. This is the last picture.", c_no_answer: "No answer in time.", c_other: "The picture could not be fetched.",
+    cameraLocal: "Cameras can only be added at {s} itself.",
     live: "Live", seen: "seen {t}", lastSeen: "last seen {t}", secs: "{n} s ago", stale: "No news", never: "never seen",
+    connectionTo: "Connection to {s}", hideTest: "Hide connection test", showTest: "Show connection test",
     l_seen: "Last seen", l_latency: "Response time", test: "Test connection", testing: "Testing…", testFailed: "The test could not be run.",
     allOk: "Everything works", notOk: "Something needs attention", tested: "Tested {t}",
     s_address: "The main site's address answers", s_identity: "It is your main site", s_pairing: "The pairing is valid",
@@ -55,7 +59,7 @@ const TEXT = {
     d_connection: "Live connection status, last seen and a connection test",
   },
   sv: {
-    online: "Online", offline: "Anslutningen bruten", connecting: "Ansluter",
+    online: "Online", offline: "Offline", connecting: "Ansluter",
     since: "sedan {t}", control: "Styrning", readings: "Status",
     empty: "Inget delas ännu. Välj vad som ska delas på fjärrplatsen.",
     missing: "Välj online-sensorn för en fjärrplats.",
@@ -65,7 +69,11 @@ const TEXT = {
     waitRemote: "Bara fjärrplatsen kan upprätta anslutningen. Den fortsätter att försöka själv.",
     uptime: "{p} % online senaste dygnet", uptimeSince: "{p} % online sedan {t}", now: "nyss",
     status: "Anslutning", next_attempt: "Nästa försök",
+    cameras: "Kameror", newPicture: "Ny bild", taking: "Hämtar bild…", taken: "Tagen {t}", pictureOf: "Bild från {e}", noPicture: "Ingen bild ännu",
+    c_too_soon: "Vänta lite innan nästa bild.", c_no_picture: "Kameran gav ingen bild.", c_offline: "Offline. Det här är den senaste bilden.", c_no_answer: "Inget svar i tid.", c_other: "Bilden kunde inte hämtas.",
+    cameraLocal: "Kameror kan bara läggas till på {s}.",
     live: "Live", seen: "sedd {t}", lastSeen: "senast sedd {t}", secs: "för {n} s sedan", stale: "Inget nytt", never: "aldrig sedd",
+    connectionTo: "Anslutning till {s}", hideTest: "Dölj anslutningstest", showTest: "Visa anslutningstest",
     l_seen: "Senast sedd", l_latency: "Svarstid", test: "Testa anslutningen", testing: "Testar…", testFailed: "Testet kunde inte köras.",
     allOk: "Allt fungerar", notOk: "Något behöver åtgärdas", tested: "Testad {t}",
     s_address: "Huvudplatsens adress svarar", s_identity: "Det är din huvudplats", s_pairing: "Parkopplingen gäller",
@@ -160,6 +168,14 @@ const describe = (hass, online) => {
   return ["off", "mdi:lan-disconnect", t(hass, "offline")];
 };
 
+// The connection as a symbol, with a name for screen readers and as a tooltip.
+const symbol = (hass, online) => {
+  const status = online.attributes.status;
+  const icon = { connected: "mdi:lan-connect", connecting: "mdi:lan-pending", paused: "mdi:pause-circle-outline" }[status] || "mdi:lan-disconnect";
+  const text = describe(hass, online)[2];
+  return h("span", { class: "link", role: "img", "aria-label": text, title: text }, h("ha-icon", { icon }));
+};
+
 // One live subscription per site, shared by everything on the page that shows it.
 const followed = new Map();
 const follow = (hass, entryId, callback) => {
@@ -238,6 +254,61 @@ class RsmFollower extends HTMLElement {
   set(el, text) { if (el.textContent !== text) el.textContent = text; }
 }
 
+// A still picture. One is fetched when the card opens, and then only on request.
+class RsmPicture extends HTMLElement {
+  show(hass, item) {
+    this._hass = hass;
+    this._item = item;
+    if (!this._image) {
+      this._image = h("img", { hidden: true });
+      this._empty = h("div", { class: "empty" });
+      this._text = h("span", { role: "status" });
+      this._button = h("button", { class: "act", "data-key": `${item.id}#new`, onclick: () => this._fetch(true) });
+      this._open = h("button", { class: "shot", onclick: () => moreInfo(this, item.id) }, this._image, this._empty);
+      this.append(this._open, h("div", { class: "under" }, h("div", { class: "what" }, h("strong", {}, item.name), this._text), this._button));
+      this._fetch(false);
+    }
+    this._draw();
+    return this;
+  }
+  async _fetch(isNew) {
+    if (this._busy) return;
+    this._busy = true;
+    this._problem = null;
+    this._draw();
+    try {
+      const { taken, problem } = await this._hass.callWS({ type: "site_link/picture", entity_id: this._item.id, new: isNew });
+      this._problem = problem;
+      if (taken && taken !== this._taken) {
+        this._taken = taken;
+        const path = this._hass.states[this._item.id]?.attributes.entity_picture;
+        if (path) {
+          this._image.src = this._hass.hassUrl(`${path}&taken=${encodeURIComponent(taken)}`);
+          await this._image.decode();
+          this._image.hidden = false;
+        }
+      }
+    } catch {
+      this._problem = "other";
+    }
+    this._busy = false;
+    this._draw();
+  }
+  _draw() {
+    const hass = this._hass;
+    const key = `c_${this._problem}`;
+    const problem = this._problem && (TEXT.en[key] ? t(hass, key) : t(hass, "c_other"));
+    const taken = this._taken && t(hass, "taken", { t: `${clock(hass, this._taken)} (${ago(hass, this._taken)})` });
+    this._image.alt = t(hass, "pictureOf", { e: this._item.name });
+    this._open.setAttribute("aria-label", this._image.alt);
+    this._empty.hidden = !this._image.hidden;
+    this._empty.textContent = t(hass, this._busy ? "taking" : "noPicture");
+    this._text.textContent = this._busy ? t(hass, "taking") : [taken, problem].filter(Boolean).join(" · ");
+    this._button.textContent = t(hass, "newPicture");
+    this._button.disabled = !!this._busy || this._item.state.state === "unavailable";
+  }
+}
+
 class RsmLive extends RsmFollower {
   draw() {
     if (!this._dot) {
@@ -252,6 +323,10 @@ class RsmLive extends RsmFollower {
     // The other site is heard from every 30 seconds. Later than this, don't call it live.
     const live = connected && seen && Date.now() - seen < 80000;
     this._dot.hidden = !live;
+    if (live && !this.full) {
+      this.set(this._text, t(hass, "online"));
+      return;
+    }
     const state = live ? t(hass, "live") : connected && seen ? t(hass, "stale") : describe(hass, online)[2];
     this.set(this._text, seen ? `${state} · ${t(hass, connected ? "seen" : "lastSeen", { t: seenText(hass, seen) })}` : state);
   }
@@ -425,7 +500,7 @@ class ShareEditor {
     draw();
     count();
     this.body.replaceChildren(h("div", { class: "line" }, search, h("label", { class: "check" }, only, this.t("only"))), rows,
-      h("p", { class: "help" }, this.t("controlWarn")), h("div", { class: "line end" }, save));
+      h("p", { class: "help" }, this.t("controlWarn"), this.main ? ` ${this.t("cameraLocal")}` : ""), h("div", { class: "line end" }, save));
     search.focus();
   }
 }
@@ -463,7 +538,7 @@ const readSite = (hass, entityId) => {
   const online = hass.states[entityId];
   const device = hass.entities[entityId]?.device_id;
   if (!online?.attributes.role || !device) return null;
-  const site = { online, name: hass.devices[device]?.name_by_user || hass.devices[device]?.name || "", controls: [], readings: [], details: [] };
+  const site = { online, name: hass.devices[device]?.name_by_user || hass.devices[device]?.name || "", controls: [], readings: [], cameras: [], details: [] };
   for (const entry of Object.values(hass.entities)) {
     if (entry.device_id !== device || entry.platform !== "site_link" || entry.entity_id === entityId || entry.hidden) continue;
     const state = hass.states[entry.entity_id];
@@ -474,9 +549,11 @@ const readSite = (hass, entityId) => {
     if (domain === "button") continue;
     if (entry.entity_category && entry.entity_id.endsWith("_last_contact")) continue;
     if (entry.entity_category) site.details.push(item);
+    else if (domain === "camera") site.cameras.push(item);
     else (domain === "light" || domain === "switch" ? site.controls : site.readings).push(item);
   }
   site.readings.sort((a, b) => b.alert - a.alert || a.name.localeCompare(b.name));
+  site.cameras.sort((a, b) => a.name.localeCompare(b.name));
   site.controls.sort((a, b) => a.name.localeCompare(b.name));
   site.details.sort((a, b) => detailKey(a) - detailKey(b));
   return site;
@@ -525,6 +602,11 @@ const STYLE = `
   .history { padding: 0 16px 14px; } .strip { display: flex; height: 12px; border-radius: 6px; overflow: hidden; margin-bottom: 6px; background: var(--secondary-background-color, #eee); }
   .strip i { flex: 0 0 0; } .strip .up, .strip .down { min-width: 3px; } .up { background: var(--success-color, #2e7d32); } .down { background: var(--error-color, #c62828); }
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 16px 16px; } .actions select { min-height: 44px; padding: 0 12px; border-radius: 22px; border: 1px solid var(--divider-color, #e0e0e0); background: transparent; color: inherit; font: inherit; } option { color: #111; background: #fff; }
+  .cameras { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 16px; padding: 0 16px 16px; } rsm-picture { display: block; min-width: 0; }
+  .shot { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: var(--secondary-background-color, #eee); } .shot img { display: block; width: 100%; height: 100%; object-fit: contain; } .shot [hidden] { display: none; }
+  .shot .empty { display: grid; place-items: center; height: 100%; color: var(--secondary-text-color); font-size: 14px; } .shot .empty[hidden] { display: none; }
+  .under { display: flex; align-items: center; gap: 12px; margin-top: 8px; font-size: 14px; } .under .what { flex: 1; min-width: 0; } .under strong { display: block; font-weight: 500; } .under span { font-size: 12px; color: var(--secondary-text-color); } .act:disabled { opacity: .5; cursor: default; }
+  .link { flex: none; display: grid; place-items: center; width: 32px; height: 32px; color: var(--tone); }
   rsm-live { display: inline; } .dot { display: inline-block; width: 8px; height: 8px; margin-inline-end: 6px; border-radius: 50%; background: var(--success-color, #2e7d32); animation: rsm-pulse 2s infinite; } .dot[hidden] { display: none; }
   @keyframes rsm-pulse { 50% { opacity: .35; } } rsm-connection { display: block; } .facts.plain { border-top: 0; padding-bottom: 12px; } .act[hidden] { display: none; } .actions:not(:has(:not([hidden]))) { display: none; }
   .result { padding: 0 16px 12px; font-size: 14px; } .result:empty { display: none; } .result p { margin: 0 0 4px; } .result ul { list-style: none; margin: 0; padding: 0; } .result li { display: flex; align-items: flex-start; gap: 10px; min-height: 0; padding: 5px 0; }
@@ -575,9 +657,9 @@ class RsmCard extends HTMLElement {
     if (!this._hass || !this._config || this._dragging) return;
     const site = readSite(this._hass, this._config.entity);
     const hide = this._config.hide || [];
-    if (site) for (const key of ["controls", "readings"]) site[key] = site[key].filter((i) => !hide.includes(i.id));
+    if (site) for (const key of ["controls", "readings", "cameras"]) site[key] = site[key].filter((i) => !hide.includes(i.id));
     const seen = site
-      ? [this._hass.language, site.name, site.online.state, site.online.attributes.status, site.online.attributes.next_attempt, ...[...site.controls, ...site.readings, ...site.details].flatMap((i) => [i.id, i.name, i.state.last_updated, i.state.state])].join("|")
+      ? [this._hass.language, site.name, site.online.state, site.online.attributes.status, site.online.attributes.next_attempt, ...[...site.controls, ...site.readings, ...site.cameras, ...site.details].flatMap((i) => [i.id, i.name, i.state.last_updated, i.state.state])].join("|")
       : "none";
     if (seen === this._seen) return;
     this._seen = seen;
@@ -589,14 +671,16 @@ class RsmCard extends HTMLElement {
     const hass = this._hass;
     const [tone] = describe(hass, site.online);
     this._live ||= document.createElement("rsm-live");
+    this._live.full = this.fullStatus;
     this._live.follow(hass, site.online);
-    const icon = this._config.icon || site.online.attributes.icon || "mdi:cabin-a-frame";
+    const icon = this._config.icon || site.online.attributes.icon || (site.online.attributes.role === "main" ? "mdi:cabin-a-frame" : "mdi:home-circle-outline");
     const name = this._config.name || site.name;
     return h("button", { class: `head ${tone}`, "data-key": "head", onclick: () => moreInfo(this, site.online.entity_id) },
       h("span", { class: "badge" }, h("ha-icon", { icon })),
       h("span", { class: "who" },
         h("div", { class: "name" }, name),
-        h("div", { class: "sub" }, this._live)));
+        h("div", { class: "sub" }, this._live)),
+      symbol(hass, site.online));
   }
   connection(site) {
     this._connection ||= document.createElement("rsm-connection");
@@ -624,15 +708,15 @@ class RsmSiteCard extends RsmCard {
   }
   build(site) {
     const hass = this._hass;
-    const empty = !site.controls.length && !site.readings.length;
+    const empty = !site.controls.length && !site.readings.length && !site.cameras.length;
     return h("ha-card", { class: site.online.state === "on" ? "" : "stale" },
       this.header(site),
       empty && site.online.state === "on" && h("div", { class: "note" }, t(hass, "empty")),
       site.readings.length > 0 && h("div", { class: "grid" }, site.readings.map((item) => this.tile(item))),
       site.controls.length > 0 && [h("h3", {}, t(hass, "control")), h("div", { class: "rows" }, site.controls.map((item) => this.control(item, site)))],
+      site.cameras.length > 0 && [h("h3", {}, t(hass, "cameras")), h("div", { class: "cameras" }, site.cameras.map((item) => this.camera(item)))],
       this._config.details && site.online.attributes.status === "offline" && h("div", { class: "note" }, t(hass, "waitRemote")),
       this.edit && h("div", { class: "actions" }, h("button", { class: "act", "data-key": "edit", onclick: () => this.edit() }, t(hass, "edit"))),
-      this._config.details && this.connection(site),
       this._config.details && timeline(hass, site.online.entity_id),
       this._config.details && h("dl", { class: "facts" }, site.details.filter((item) => item.state.state !== "unknown").flatMap((item) => [
         h("dt", {}, t(hass, DETAILS[detailKey(item)] || item.name)), h("dd", {}, this.text(item))])));
@@ -647,6 +731,11 @@ class RsmSiteCard extends RsmCard {
     return h("button", { class: `tile${item.alert ? " alert" : ""}`, "data-key": item.id, onclick: () => moreInfo(this, item.id) },
       this.icon(item),
       h("div", {}, h("div", { class: "label" }, item.name), h("div", { class: "value" }, this.text(item))));
+  }
+  camera(item) {
+    this._cameras ||= new Map();
+    if (!this._cameras.has(item.id)) this._cameras.set(item.id, document.createElement("rsm-picture"));
+    return this._cameras.get(item.id).show(this._hass, item);
   }
   control(item, site) {
     const hass = this._hass;
@@ -712,12 +801,13 @@ class RsmSiteMiniCard extends RsmCard {
 }
 
 class RsmConnectionCard extends RsmCard {
+  fullStatus = true;
   static extraFields = [];
   getCardSize() {
     return 3;
   }
   build(site) {
-    return h("ha-card", {}, this.header(site), this.connection(site), timeline(this._hass, site.online.entity_id));
+    return h("ha-card", {}, this.header(site), this.connection(site), this._config.timeline !== false && timeline(this._hass, site.online.entity_id));
   }
 }
 TEXT.en.f_show = "Values to show";
@@ -732,6 +822,12 @@ class RsmPanel extends HTMLElement {
     this._title = h("h1", {}, "Remote Site Monitor");
     this._cards = new Map();
     this._parts = new Map();
+    this._tests = new Map();
+    try {
+      this._showTests = localStorage.getItem("rsm-hide-tests") !== "1";
+    } catch {
+      this._showTests = true;
+    }
     this.shadowRoot.append(h("style", {}, `${STYLE}${EDITOR_STYLE}
       :host { min-height: 100vh; background: var(--primary-background-color); color: var(--primary-text-color); }
       header { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 0 16px; background: var(--app-header-background-color, var(--primary-color)); color: var(--app-header-text-color, #fff); }
@@ -754,10 +850,33 @@ class RsmPanel extends HTMLElement {
       this._seen = seen;
       this._build(main, remote);
     }
-    for (const card of this._cards.values()) card.hass = hass;
+    for (const card of [...this._cards.values(), ...this._tests.values()]) card.hass = hass;
+  }
+  _test(id) {
+    if (!this._tests.has(id)) {
+      const card = document.createElement("rsm-connection-card");
+      card.setConfig({ entity: id, timeline: false, name: t(this._hass, "connectionTo", { s: readSite(this._hass, id)?.name }) });
+      this._tests.set(id, card);
+    }
+    const card = this._tests.get(id);
+    card.hass = this._hass;
+    return card;
+  }
+  _toggleTests() {
+    this._showTests = !this._showTests;
+    try {
+      localStorage.setItem("rsm-hide-tests", this._showTests ? "0" : "1");
+    } catch {
+      // Without storage, the choice lasts until the page is closed.
+    }
+    this._seen = null;
+    this.hass = this._hass;
+    this._main.querySelector("#tests")?.focus();
   }
   _build(main, remote) {
     const hass = this._hass;
+    for (const id of this._tests.keys()) if (![...main, ...remote].includes(id)) this._tests.delete(id);
+    const withTest = (id, card) => (this._showTests ? [card, this._test(id)] : [card]);
     for (const id of this._cards.keys()) if (![...main].includes(id)) this._cards.delete(id);
     for (const id of main) {
       if (this._cards.has(id)) continue;
@@ -770,10 +889,11 @@ class RsmPanel extends HTMLElement {
     this._main.replaceChildren(
       h("div", { class: "bar" },
         h("h2", {}, main.length ? t(hass, "summary", { n: online, m: main.length }) : remote.length ? t(hass, "main") : t(hass, "noSites")),
+        main.length + remote.length > 0 && h("button", { class: "act", id: "tests", "aria-pressed": String(this._showTests), onclick: () => this._toggleTests() }, t(hass, this._showTests ? "hideTest" : "showTest")),
         h("button", { class: "act", onclick: () => go("/config/integrations/integration/site_link") }, t(hass, "manage")),
         h("button", { class: "act first", onclick: () => go("/config/integrations/dashboard/add?domain=site_link") }, t(hass, "add"))),
-      ...(main.length ? [h("div", { class: "sites" }, main.map((id) => this._cards.get(id)))] : []),
-      ...(remote.length ? [h("div", { class: "sites" }, remote.map((id) => this._remote(id)))] : []));
+      ...(main.length ? [h("div", { class: "sites" }, main.flatMap((id) => withTest(id, this._cards.get(id))))] : []),
+      ...(remote.length ? [h("div", { class: "sites" }, remote.flatMap((id) => withTest(id, this._remote(id))))] : []));
   }
   _edit(id, main) {
     const { online, name } = readSite(this._hass, id);
@@ -785,9 +905,9 @@ class RsmPanel extends HTMLElement {
     if (!site) return h("span");
     const { share = [], control = [] } = site.online.attributes;
     const [tone, icon] = describe(hass, site.online);
-    if (!this._parts.has(id)) this._parts.set(id, [document.createElement("rsm-live"), document.createElement("rsm-connection")]);
-    const [live, connection] = this._parts.get(id);
-    for (const part of [live, connection]) part.follow(hass, site.online);
+    if (!this._parts.has(id)) this._parts.set(id, document.createElement("rsm-live"));
+    const live = this._parts.get(id);
+    live.follow(hass, site.online);
     const entry = { config_entry_id: site.online.attributes.config_entry_id };
     const act = (service, data) => hass.callService("site_link", service, { ...entry, ...data }).catch(() => {});
     const hours = h("select", { "aria-label": t(hass, "again"), onchange: (e) => act("pause", { hours: Number(e.target.value) }) },
@@ -800,8 +920,8 @@ class RsmPanel extends HTMLElement {
       h("div", { class: `head ${tone}` },
         h("span", { class: "badge" }, h("ha-icon", { icon })),
         h("span", { class: "who" }, h("div", { class: "name" }, site.online.state === "on" ? t(hass, "mainOf", { s: site.name }) : site.name),
-          h("div", { class: "sub" }, live))),
-      connection,
+          h("div", { class: "sub" }, live)),
+        symbol(hass, site.online)),
       timeline(hass, id),
       h("div", { class: "actions" }, h("button", { class: "act first", onclick: () => act("reconnect") }, t(hass, "reconnect")), hours,
         h("button", { class: "act", onclick: () => this._edit(id, false) }, t(hass, "edit"))),
@@ -810,7 +930,7 @@ class RsmPanel extends HTMLElement {
   }
 }
 
-for (const [name, type] of [["rsm-site-card", RsmSiteCard], ["rsm-site-mini-card", RsmSiteMiniCard], ["rsm-connection-card", RsmConnectionCard], ["rsm-live", RsmLive], ["rsm-connection", RsmConnection], ["rsm-panel", RsmPanel]])
+for (const [name, type] of [["rsm-site-card", RsmSiteCard], ["rsm-site-mini-card", RsmSiteMiniCard], ["rsm-connection-card", RsmConnectionCard], ["rsm-live", RsmLive], ["rsm-picture", RsmPicture], ["rsm-connection", RsmConnection], ["rsm-panel", RsmPanel]])
   if (!customElements.get(name)) customElements.define(name, type);
 
 window.customCards = window.customCards || [];

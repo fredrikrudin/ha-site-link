@@ -29,3 +29,8 @@ test:
       selector:
         config_entry:
           integration: site_link
+new_picture:
+  target:
+    entity:
+      integration: site_link
+      domain: camera

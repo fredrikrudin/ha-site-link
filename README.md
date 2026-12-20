@@ -2,7 +2,7 @@
 
 Follow a remote Home Assistant (a cabin, a boat, a caravan) from your main one, and control the lights, switches and plugs you approve.
 
-> **0.3.0, a prototype.** Tested between two local Home Assistant 2026.12 servers, not yet through Nabu Casa. Don't rely on it for alarms, heating or frost protection.
+> **0.4.0, a prototype.** Tested between two local Home Assistant 2026.12 servers, not yet through Nabu Casa. Don't rely on it for alarms, heating or frost protection.
 
 Only the main site must be reachable, for example through Nabu Casa. The remote site connects out over port 443, so it needs no open ports, VPN or subscription.
 
@@ -42,6 +42,7 @@ Everything from a remote site starts with `rsm_` and the name of the site, for e
 | At the remote site | On the main site |
 |---|---|
 | Sensor, binary sensor | The same |
+| Camera | Camera with still pictures |
 | Light, switch or plug, **approved for control** | Light or switch you can control |
 | Light, switch or plug, only shown | Binary sensor, on or off |
 
@@ -69,12 +70,12 @@ It uses Home Assistant's own authenticator register, so the same code also prote
 
 ## Status page and cards
 
-![The full card and the mini card](docs/cards.png)
+![The full card and the mini card, online and offline](docs/cards.png)
 
 **Remote Site Monitor** in the sidebar (administrators only) shows every site, the last 24 hours and connection details.
 
 ```yaml
-type: custom:rsm-site-card        # status, sensors and controls
+type: custom:rsm-site-card        # status, sensors, controls and cameras
 entity: binary_sensor.rsm_cabin_online
 icon: mdi:sail-boat               # instead of the icon chosen for the site
 confirm: true                     # ask before turning something on or off
@@ -97,9 +98,40 @@ Each site has an icon, a cabin by default. Change it on the main site: Settings 
 
 `confirm` is a question in the card. It is not a lock: other cards and automations can use the same entities without it.
 
+The symbol to the right on a card shows if the site is online. When it is offline, the card says when it was last seen.
+
+## Cameras
+
+A remote site can share still pictures from its cameras.
+
+- A card gets one picture when it opens, and a new one when you press **New picture**. It never fetches pictures by itself after that.
+- Other cards that show the camera get a new picture at most every 5 minutes. In automations, use the action `site_link.new_picture`.
+- Pictures are at most 1280 pixels wide, usually 100 to 300 kB. Everything but the picture itself is left out, such as position and serial number.
+- When the site is offline you see the last picture, with the time it was taken. Pictures are kept in memory only, and are gone after a restart of the main site.
+- **Cameras can only be added at the remote site**, not with a code from the main site. They can be removed from both. Every picture sent is noted in the activity log of the remote site.
+
+**On mobile data:** turn on the switch *Save data* at the remote site. Pictures are then 640 pixels wide, usually 20 to 60 kB, at least 30 seconds apart, and other cards get a new one at most every hour. If the site has both broadband and 4G, let an automation there do it:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.router_on_mobile_data   # your router's own sensor
+actions:
+  - action: switch.turn_{{ trigger.to_state.state }}
+    target:
+      entity_id: switch.rsm_home_save_data
+conditions:
+  - condition: template
+    value_template: "{{ trigger.to_state.state in ['on', 'off'] }}"
+```
+
+Live video is not supported.
+
 ## Connection status and test
 
-![A test that works, a lost connection, and a test that shows why](docs/status.png)
+![A test that works, and a test that shows what is wrong](docs/status.png)
+
+The test has a card of its own, `rsm-connection-card`. The status page shows it for every site. **Hide connection test** hides it in the browser you use.
 
 - **Live** means that the other site was heard from in the last 80 seconds. They talk at least every 30 seconds. The text counts the seconds while you watch.
 - **Last seen** is kept when Home Assistant restarts. After a power cut it can be up to 15 minutes too old.
@@ -122,6 +154,7 @@ A lost connection is retried by itself, after 2 seconds at first and at most abo
 |---|---|---|
 | `site_link.reconnect` | Both | On the main site only while connected, because it can't call the remote site |
 | `site_link.test` | Both | Returns the result of a test |
+| `site_link.new_picture` | Main | Gets a new picture from a camera |
 | `site_link.pause` | Remote | `hours`, 0.25 to 168. A restart ends the pause |
 
 A pause also stops monitoring and control from the main site, and only someone at the remote site can end it early.

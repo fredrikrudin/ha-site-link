@@ -50,7 +50,7 @@
       },
       "share": {
         "title": "What should “{name}” see?",
-        "description": "Nothing is shared until you choose it. Motion and presence can reveal when nobody is here.\n\nOnly the lights, switches and plugs you approve for control can be turned on or off from {name}. Check what a switch really controls before you approve it.",
+        "description": "Nothing is shared until you choose it. Motion and presence can reveal when nobody is here.\n\nOnly the lights, switches and plugs you approve for control can be turned on or off from {name}. Check what a switch really controls before you approve it.\n\nCameras send a still picture when someone on the main site asks for it. They can show when nobody is here, and who is.",
         "data": {
           "share": "Show on the main site",
           "control": "Approve for control from the main site"
@@ -61,7 +61,7 @@
       },
       "approver": {
         "title": "Change this later from “{name}”?",
-        "description": "Useful if this site is far away. You can then add and remove what is shared from {name}. Adding needs a code from your authenticator app, and the code is checked here.\n\nThis uses the app that a user of **this** Home Assistant has turned on under Profile > Security > Multi-factor authentication. Nobody to choose? Turn it on there first, then come back under Configure.\n\nRemoving needs no code. Locks, alarm panels and cameras can't be shared.",
+        "description": "Useful if this site is far away. You can then add and remove what is shared from {name}. Adding needs a code from your authenticator app, and the code is checked here.\n\nThis uses the app that a user of **this** Home Assistant has turned on under Profile > Security > Multi-factor authentication. Nobody to choose? Turn it on there first, then come back under Configure.\n\nRemoving needs no code. Locks and alarm panels can't be shared. Cameras can be removed from there, but only added here.",
         "data": {
           "approver": "Whose code to accept",
           "code": "Code from the app, to test it now"
@@ -134,6 +134,11 @@
       "reconnect": {
         "name": "Reconnect now"
       }
+    },
+    "switch": {
+      "save_data": {
+        "name": "Save data"
+      }
     }
   },
   "issues": {
@@ -171,7 +176,7 @@
       },
       "share": {
         "title": "What should “{name}” see?",
-        "description": "Nothing is shared until you choose it. Motion and presence can reveal when nobody is here.\n\nOnly the lights, switches and plugs you approve for control can be turned on or off from {name}. Check what a switch really controls before you approve it.",
+        "description": "Nothing is shared until you choose it. Motion and presence can reveal when nobody is here.\n\nOnly the lights, switches and plugs you approve for control can be turned on or off from {name}. Check what a switch really controls before you approve it.\n\nCameras send a still picture when someone on the main site asks for it. They can show when nobody is here, and who is.",
         "data": {
           "share": "Show on the main site",
           "control": "Approve for control from the main site"
@@ -182,7 +187,7 @@
       },
       "approver": {
         "title": "Change this later from “{name}”?",
-        "description": "Useful if this site is far away. You can then add and remove what is shared from {name}. Adding needs a code from your authenticator app, and the code is checked here.\n\nThis uses the app that a user of **this** Home Assistant has turned on under Profile > Security > Multi-factor authentication. Nobody to choose? Turn it on there first, then come back under Configure.\n\nRemoving needs no code. Locks, alarm panels and cameras can't be shared.",
+        "description": "Useful if this site is far away. You can then add and remove what is shared from {name}. Adding needs a code from your authenticator app, and the code is checked here.\n\nThis uses the app that a user of **this** Home Assistant has turned on under Profile > Security > Multi-factor authentication. Nobody to choose? Turn it on there first, then come back under Configure.\n\nRemoving needs no code. Locks and alarm panels can't be shared. Cameras can be removed from there, but only added here.",
         "data": {
           "approver": "Whose code to accept",
           "code": "Code from the app, to test it now"
@@ -222,6 +227,12 @@
     },
     "pause_on_remote": {
       "message": "A pause is set on the remote site, because that is the side that connects."
+    },
+    "too_soon": {
+      "message": "A picture was taken a moment ago. Wait a little and try again."
+    },
+    "no_picture": {
+      "message": "The camera at {name} gave no picture."
     }
   },
   "services": {
@@ -258,6 +269,10 @@
           "description": "The paired site."
         }
       }
+    },
+    "new_picture": {
+      "name": "New picture",
+      "description": "Asks the remote site for a new still picture from a camera."
     }
   },
   "selector": {

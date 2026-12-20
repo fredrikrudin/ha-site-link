@@ -7,6 +7,7 @@ NAME = "Remote Site Monitor"
 PLATFORMS = [
     Platform.BINARY_SENSOR,
     Platform.BUTTON,
+    Platform.CAMERA,
     Platform.LIGHT,
     Platform.SENSOR,
     Platform.SWITCH,
@@ -17,6 +18,7 @@ CONF_PEER_KEY = "peer_key"
 CONF_SHARE = "share"
 CONF_CONTROL = "control"
 CONF_APPROVER = "approver"
+CONF_SAVE_DATA = "save_data"
 ROLE_MAIN = "main"
 ROLE_REMOTE = "remote"
 
@@ -46,13 +48,21 @@ STABLE_AFTER = 60  # a connection this old resets the backoff
 
 MAX_MESSAGE = 65535
 
-SHARE_DOMAINS = ("binary_sensor", "light", "sensor", "switch")
+SHARE_DOMAINS = ("binary_sensor", "camera", "light", "sensor", "switch")
+LOCAL_DOMAINS = ("camera",)  # can only be added at the remote site itself
 CONTROL_DOMAINS = ("light", "switch")  # plugs are switches
 MAX_SHARED = 200
 SNAPSHOT_CHUNK = 25
 MAX_COMMANDS = 10  # running at once
 COMMAND_TIMEOUT = 10
 COMMAND_MAX_AGE = 15
+
+PICTURE_WIDTH, PICTURE_QUALITY, PICTURE_PAUSE = 1280, 75, 5
+SAVING_WIDTH, SAVING_QUALITY, SAVING_PAUSE = 640, 55, 30  # for mobile data
+PICTURE_AGE, SAVING_AGE = 300, 3600  # before other cards cause a new picture
+PICTURE_TIMEOUT = 45
+PICTURE_CHUNK = 40_000  # bytes, before base64
+MAX_PICTURE = 2_000_000
 
 MANAGE_WINDOW = 600  # seconds to choose after entering a code
 MANAGE_TIMEOUT = 20

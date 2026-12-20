@@ -31,6 +31,7 @@ from .const import (
     COMMAND_MAX_AGE,
     COMMAND_TIMEOUT,
     CONF_CONTROL,
+    CONF_SAVE_DATA,
     CONF_SHARE,
     CONTROL_DOMAINS,
     DOMAIN,
@@ -46,6 +47,8 @@ _LOGGER = logging.getLogger(__name__)
 _ATTRIBUTES = {
     "sensor": ("device_class", "state_class", "unit_of_measurement", "icon"),
     "binary_sensor": ("device_class", "icon"),
+    # Never entity_picture or access_token, which give access to the camera itself.
+    "camera": ("icon",),
     "switch": ("device_class", "icon"),
     "light": (
         "icon",
@@ -131,6 +134,11 @@ class Sharer:
         self._control = frozenset(options[CONF_CONTROL])
 
     @callback
+    def is_shared(self, entity_id: str) -> bool:
+        """Return if an entity is shared at this moment."""
+        return entity_id in self._shared
+
+    @callback
     def update(self) -> None:
         """Apply new choices at once, without a new connection."""
         self._load_options()
@@ -143,7 +151,10 @@ class Sharer:
             while True:
                 self._restart = False
                 await self._channel.send(
-                    "features", manage=await can_manage(), test=True
+                    "features",
+                    manage=await can_manage(),
+                    test=True,
+                    saving=self._entry.options.get(CONF_SAVE_DATA, False),
                 )
                 await self._share()
         except ChannelError as err:

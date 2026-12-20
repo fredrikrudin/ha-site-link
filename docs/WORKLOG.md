@@ -2,6 +2,26 @@
 
 What was done, why, and what is still unknown. Newest first.
 
+## 2026-12-20: 0.4.0
+
+**Added**
+- Still pictures from cameras at the remote site, sent only when someone asks.
+- A switch, *Save data*, for smaller and fewer pictures on mobile data. An automation can use it when a site changes between broadband and 4G.
+- A connection symbol on the cards. When a site is offline, the card says when it was last seen.
+
+**Changed**
+- The connection test has a card of its own. The status page shows it by default, and it can be hidden.
+- The site cards say "Online" or "Offline". The text that counts seconds is only on the connection card.
+
+**Decided**
+- Cameras can only be added at the remote site itself. They are too sensitive for a code that passes through the main site.
+- Pictures are made anew before they are sent, so that position, serial number and comments in the file stay at the remote site. The camera's own access key is never sent.
+- No live video yet. It needs WebRTC, where our connection only sets up the call.
+
+**Tested**
+- `tests/e2e.py`: 35 steps between two local servers. New: a picture without hidden information, the pause between pictures, saving data, and that the picture is gone when the camera is no longer shared.
+- The cards in Home Assistant 2026.12.3, online and offline, light and dark.
+
 ## 2026-12-20: 0.3.0
 
 **Added**
@@ -80,7 +100,9 @@ What was done, why, and what is still unknown. Newest first.
 
 - [ ] Run through Nabu Casa for several days. Note disconnects, the source address and how fast an outage is noticed.
 - [ ] Test the wizard and the cards in the mobile apps.
-- [ ] Consider cameras: a still picture over the existing connection, and video with WebRTC.
+- [ ] Consider live video with WebRTC. Check if the remote site can use the relay in the main site's Nabu Casa subscription.
+- [ ] Watch for "OSError exception in shielded future" in the log of a remote site. It was seen once in three runs, with no visible effect. It looks like an address lookup in the aiohttp library that was cancelled, but the cause is not confirmed.
+- [ ] Try pictures from real cameras, and over 4G. So far only a picture file has been used as a camera.
 - [ ] Check what the test says when the main site is offline in Nabu Casa. The text for that is based on how the connection is expected to fail.
 - [ ] Consider a code sent by the remote site to your phone, with a text saying exactly what changes. A hijacked main site could then not swap the change.
 - [ ] Decide if every single change should need approval at the remote site, or if approving each device once is enough.

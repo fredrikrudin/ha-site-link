@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from base64 import b64decode
+from dataclasses import dataclass
 from datetime import datetime
 from http import HTTPStatus
 from itertools import count
@@ -37,12 +39,16 @@ from .const import (
     MAX_MESSAGE,
     MAX_PAIR_SESSIONS,
     MAX_PAUSE_HOURS,
+    MAX_PICTURE,
     PAIRING_WINDOW,
     PATH_CONNECT,
     PATH_PAIR,
     PENDING_GRACE,
+    PICTURE_AGE,
+    PICTURE_TIMEOUT,
     PROTOCOL_VERSION,
     ROLE_MAIN,
+    SAVING_AGE,
     SERVER_TIMEOUT,
 )
 from .manage import ManageError
@@ -51,6 +57,7 @@ from .mirror import Mirror
 from .state import LinkState, Status
 
 _LOGGER = logging.getLogger(__name__)
+_PICTURE_ERRORS = ("offline", "no_answer", "not_allowed", "too_soon", "no_picture")
 DATA_HUB: HassKey[Hub] = HassKey(DOMAIN)
 
 
@@ -67,6 +74,14 @@ def parse_pause(value: Any) -> datetime | None:
     now = time.time()
     latest = now + (MAX_PAUSE_HOURS + 1) * 3600
     return dt_util.utc_from_timestamp(value) if now < value < latest else None
+
+
+@dataclass(frozen=True, slots=True)
+class Picture:
+    """A still picture, and when it arrived."""
+
+    content: bytes
+    taken: datetime
 
 
 class PairSession:
@@ -145,6 +160,10 @@ class Site(LinkState):
         self._catalogs: dict[int, list[dict[str, str]]] = {}
         self.can_manage = False
         self.can_test = False
+        self.saving = False
+        self.pictures: dict[str, Picture] = {}
+        self._parts: dict[int, bytearray] = {}
+        self._picture_locks: dict[str, asyncio.Lock] = {}
         self.remote_time: Any = None
         self.mirror = Mirror(hass, entry)
 
@@ -191,13 +210,17 @@ class Site(LinkState):
                     case "features":
                         self.can_manage = message.get("manage") is True
                         self.can_test = message.get("test") is True
+                        self.saving = message.get("saving") is True
                         self.notify()
                     case "catalog":
                         self._add_to_catalog(message)
                     case "snapshot":
                         self.mirror.handle_snapshot(message)
+                        self._forget_pictures()
                     case "state":
                         self.mirror.handle_state(message.get("item"))
+                    case "picture":
+                        self._add_part(message)
                     case "result":
                         self.remote_time = message.get("time")
                         result = self._results.get(message.get("id"))
@@ -268,6 +291,57 @@ class Site(LinkState):
             # No need to wait for the heartbeat. The remote site connects again.
             await channel.close()
         return error
+
+    async def async_picture(self, entity_id: str, new: bool = False) -> str | None:
+        """Make sure there is a picture. Returns why there is no newer one, or None."""
+        asked = dt_util.utcnow()
+        lock = self._picture_locks.setdefault(entity_id, asyncio.Lock())
+        async with lock:
+            if known := self.pictures.get(entity_id):
+                age = (asked - known.taken).total_seconds()
+                # Below zero: it arrived while this request was waiting.
+                if age < 0 or (
+                    not new and age < (SAVING_AGE if self.saving else PICTURE_AGE)
+                ):
+                    return None
+            request_id = next(self._command_ids)
+            parts = self._parts[request_id] = bytearray()
+            try:
+                error = await self._request(
+                    request_id, PICTURE_TIMEOUT, "take_picture", entity=entity_id
+                )
+            finally:
+                del self._parts[request_id]
+            if error:
+                return error if error in _PICTURE_ERRORS else "no_picture"
+            # Only a JPEG is ever passed on to a browser.
+            if not parts.startswith(b"\xff\xd8\xff"):
+                return "no_picture"
+            if entity_id not in self.mirror.entities:
+                return "not_allowed"
+            self.pictures[entity_id] = Picture(bytes(parts), dt_util.utcnow())
+            self.mirror.notify(entity_id)
+            return None
+
+    @callback
+    def _add_part(self, message: dict[str, Any]) -> None:
+        """Collect part of a picture that this site asked for."""
+        parts, data = self._parts.get(message.get("id")), message.get("data")
+        if parts is None or not isinstance(data, str):
+            return
+        try:
+            part = b64decode(data, validate=True)
+        except ValueError:
+            return
+        if len(parts) + len(part) <= MAX_PICTURE:
+            parts.extend(part)
+
+    @callback
+    def _forget_pictures(self) -> None:
+        """Delete the pictures of cameras that are no longer shared."""
+        if self.mirror.complete:
+            for entity_id in self.pictures.keys() - self.mirror.entities.keys():
+                del self.pictures[entity_id]
 
     async def async_manage(self, kind: str, **data: Any) -> None:
         """Ask the remote site to change what it shares."""

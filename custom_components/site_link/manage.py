@@ -29,6 +29,7 @@ from .const import (
     CONF_CONTROL,
     CONF_SHARE,
     DOMAIN,
+    LOCAL_DOMAINS,
     MANAGE_WINDOW,
     MAX_CATALOG,
     MAX_SHARED,
@@ -54,8 +55,13 @@ async def async_can_manage(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 @callback
-def catalog(hass: HomeAssistant, entry: ConfigEntry) -> list[dict[str, str]]:
-    """List everything that can be shared, with names but without states."""
+def catalog(
+    hass: HomeAssistant, entry: ConfigEntry, *, local: bool
+) -> list[dict[str, str]]:
+    """List everything that can be shared, with names but without states.
+
+    Cameras can only be added here, so the main site is not told about others.
+    """
     entities, devices = er.async_get(hass), dr.async_get(hass)
     areas = ar.async_get(hass)
     share = entry.options.get(CONF_SHARE, [])
@@ -64,6 +70,8 @@ def catalog(hass: HomeAssistant, entry: ConfigEntry) -> list[dict[str, str]]:
     for state in hass.states.async_all(SHARE_DOMAINS):
         registered = entities.async_get(state.entity_id)
         chosen = state.entity_id in share
+        if state.domain in LOCAL_DOMAINS and not (local or chosen):
+            continue
         area_id = None
         if registered:
             if registered.platform == DOMAIN or (registered.hidden_by and not chosen):
@@ -95,12 +103,14 @@ def change_sharing(
     entry: ConfigEntry,
     share: Iterable[str],
     control: Iterable[str],
+    *,
+    local: bool,
 ) -> list[str]:
     """Save a new choice, and return a line for every difference."""
     share, control = set(share), set(control)
     old_share = entry.options.get(CONF_SHARE, [])
     old_control = entry.options.get(CONF_CONTROL, [])
-    known = {item["id"] for item in catalog(hass, entry)} | set(old_share)
+    known = {item["id"] for item in catalog(hass, entry, local=local)} | set(old_share)
     if not (share | control) <= known:
         raise ManageError("not_allowed")
     if len(share | control) > MAX_SHARED:
@@ -186,7 +196,7 @@ class Manager:
                 self._notify("asked to change what is shared, with a wrong code.")
             raise ManageError(error)
         self._open_until = time.monotonic() + MANAGE_WINDOW
-        items = catalog(self._hass, self._entry)
+        items = catalog(self._hass, self._entry, local=False)
         for start in range(0, len(items), CATALOG_CHUNK):
             await self._channel.send(
                 "catalog",
@@ -212,7 +222,7 @@ class Manager:
 
     @callback
     def _change(self, share: set[str], control: set[str]) -> None:
-        changes = change_sharing(self._hass, self._entry, share, control)
+        changes = change_sharing(self._hass, self._entry, share, control, local=False)
         if not changes:
             return
         self._notify("changed what is shared:\n\n- " + "\n- ".join(changes))
