@@ -13,6 +13,19 @@ const TEXT = {
     waitRemote: "Only the remote site can make the connection. It keeps trying by itself.",
     uptime: "{p}% online in the last 24 hours", uptimeSince: "{p}% online since {t}", now: "just now",
     status: "Connection", next_attempt: "Next attempt",
+    live: "Live", seen: "seen {t}", lastSeen: "last seen {t}", secs: "{n} s ago", stale: "No news", never: "never seen",
+    l_seen: "Last seen", l_latency: "Response time", test: "Test connection", testing: "Testing…", testFailed: "The test could not be run.",
+    allOk: "Everything works", notOk: "Something needs attention", tested: "Tested {t}",
+    s_address: "The main site's address answers", s_identity: "It is your main site", s_pairing: "The pairing is valid",
+    s_answer: "Answered in {v} ms", s_clock: "The clocks agree", s_live: "The connection is up", s_shared: "Entities received: {v}", s_own_address: "This site's own address answers",
+    p_dns: "The address is not found. Check the internet connection and DNS.", p_refused: "Nothing answers at the main site's address.",
+    p_closed: "The connection was cut off. The main site may be off, or not connected to Nabu Casa.", p_certificate: "The certificate is not valid for the address.",
+    p_timeout: "No answer in time.", p_not_found: "Home Assistant answers, but Remote Site Monitor does not.", p_other: "The connection failed. See the log.", p_no_url: "This Home Assistant has no address that can be reached.",
+    p_identity: "Another server answered, or the answer was cut off. This is not accepted as your main site.", p_revoked: "The main site has ended the pairing. Pair again.", p_retry: "The main site is still starting. Try again in a minute.",
+    p_no_answer: "No answer. The connection was probably lost.", p_clock: "The clocks differ by {v} s. Codes and commands can be refused. Check the time on both sites.",
+    p_offline: "Not connected since {d}.", p_never: "Not connected yet.", p_paused: "Paused until {d}.", p_reconnecting: "It was not connected, but works now. Reconnecting.",
+    p_old_version: "The remote site has an older version that can't be tested. Update it.",
+    p_own_dns: "This site's own address is not found.", p_own_refused: "Nothing answers at this site's own address.", p_own_closed: "This site's address cut off the connection. Check that remote access is on.",
     edit: "Change what is shared", whatShows: "What {s} shows here", whatSees: "What {s} can see and control",
     remove: "Remove", removeAsk: "Remove {e}? To get it back you need a code.", noneShown: "Nothing is shared yet.",
     addTitle: "Add or change", codeLabel: "Code from your authenticator app", open: "Continue",
@@ -39,6 +52,7 @@ const TEXT = {
     f_details: "Show connection details", f_hide: "Hide these entities",
     d_full: "Status, sensors and approved controls of a remote site",
     d_mini: "A remote site on one line",
+    d_connection: "Live connection status, last seen and a connection test",
   },
   sv: {
     online: "Online", offline: "Anslutningen bruten", connecting: "Ansluter",
@@ -51,6 +65,19 @@ const TEXT = {
     waitRemote: "Bara fjärrplatsen kan upprätta anslutningen. Den fortsätter att försöka själv.",
     uptime: "{p} % online senaste dygnet", uptimeSince: "{p} % online sedan {t}", now: "nyss",
     status: "Anslutning", next_attempt: "Nästa försök",
+    live: "Live", seen: "sedd {t}", lastSeen: "senast sedd {t}", secs: "för {n} s sedan", stale: "Inget nytt", never: "aldrig sedd",
+    l_seen: "Senast sedd", l_latency: "Svarstid", test: "Testa anslutningen", testing: "Testar…", testFailed: "Testet kunde inte köras.",
+    allOk: "Allt fungerar", notOk: "Något behöver åtgärdas", tested: "Testad {t}",
+    s_address: "Huvudplatsens adress svarar", s_identity: "Det är din huvudplats", s_pairing: "Parkopplingen gäller",
+    s_answer: "Svarade på {v} ms", s_clock: "Klockorna stämmer överens", s_live: "Anslutningen är uppe", s_shared: "Mottagna entiteter: {v}", s_own_address: "Den här platsens egen adress svarar",
+    p_dns: "Adressen hittas inte. Kontrollera internetanslutningen och DNS.", p_refused: "Inget svarar på huvudplatsens adress.",
+    p_closed: "Anslutningen klipptes av. Huvudplatsen kan vara avstängd eller inte ansluten till Nabu Casa.", p_certificate: "Certifikatet gäller inte för adressen.",
+    p_timeout: "Inget svar i tid.", p_not_found: "Home Assistant svarar, men inte Remote Site Monitor.", p_other: "Anslutningen misslyckades. Se loggen.", p_no_url: "Den här Home Assistant har ingen adress som går att nå.",
+    p_identity: "En annan server svarade, eller så klipptes svaret av. Det godtas inte som din huvudplats.", p_revoked: "Huvudplatsen har avslutat parkopplingen. Parkoppla igen.", p_retry: "Huvudplatsen håller på att starta. Försök igen om en minut.",
+    p_no_answer: "Inget svar. Anslutningen har troligen brutits.", p_clock: "Klockorna skiljer {v} s. Koder och kommandon kan avvisas. Kontrollera tiden på båda platserna.",
+    p_offline: "Inte ansluten sedan {d}.", p_never: "Inte ansluten än.", p_paused: "Pausad till {d}.", p_reconnecting: "Den var inte ansluten, men fungerar nu. Återansluter.",
+    p_old_version: "Fjärrplatsen har en äldre version som inte kan testas. Uppdatera den.",
+    p_own_dns: "Den här platsens egen adress hittas inte.", p_own_refused: "Inget svarar på den här platsens egen adress.", p_own_closed: "Den här platsens adress klippte av anslutningen. Kontrollera att fjärråtkomst är på.",
     edit: "Ändra vad som delas", whatShows: "Vad {s} visar här", whatSees: "Vad {s} kan se och styra",
     remove: "Ta bort", removeAsk: "Ta bort {e}? För att få tillbaka den krävs en kod.", noneShown: "Inget delas ännu.",
     addTitle: "Lägg till eller ändra", codeLabel: "Kod från din autentiseringsapp", open: "Fortsätt",
@@ -77,13 +104,14 @@ const TEXT = {
     f_details: "Visa anslutningsdetaljer", f_hide: "Dölj de här entiteterna",
     d_full: "Status, sensorer och godkänd styrning för en fjärrplats",
     d_mini: "En fjärrplats på en rad",
+    d_connection: "Anslutningens status live, senast sedd och ett anslutningstest",
   },
 };
 
 const ALERTS = new Set([
   "battery", "carbon_monoxide", "cold", "gas", "heat", "moisture", "problem", "safety", "smoke", "tamper",
 ]);
-const DETAILS = ["status", "next_attempt", "connected_since", "last_contact", "disconnects", "source", "latency"];
+const DETAILS = ["status", "next_attempt", "connected_since", "disconnects", "source", "latency"];
 
 const t = (hass, key, values = {}) => {
   const text = (TEXT[(hass?.language || "en").slice(0, 2)] || TEXT.en)[key] ?? key;
@@ -115,17 +143,167 @@ const clock = (hass, date) => {
   return new Intl.DateTimeFormat(hass.language || "en", { ...day, hour: "2-digit", minute: "2-digit" }).format(d);
 };
 
+const exact = (hass, date) => {
+  const d = new Date(date);
+  const day = d.toDateString() === new Date().toDateString() ? {} : { day: "numeric", month: "short" };
+  return new Intl.DateTimeFormat(hass.language || "en", { ...day, hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(d);
+};
+
 // Icon, colour and text for a connection, the same everywhere.
 const describe = (hass, online) => {
   const { status, next_attempt: next } = online.attributes;
-  const since = ` · ${ago(hass, online.last_changed)}`;
-  if (status === "connected") return ["on", "mdi:home-circle-outline", t(hass, "online") + since];
+  if (status === "connected") return ["on", "mdi:home-circle-outline", t(hass, "online")];
   if (status === "paused") return ["wait", "mdi:pause-circle-outline", `${t(hass, "paused")} ${next ? t(hass, "until", { t: clock(hass, next) }) : ""}`];
-  if (status === "waiting") return ["off", "mdi:lan-disconnect", `${t(hass, "offline")} · ${t(hass, "next", { t: clock(hass, next) })}`];
+  if (status === "waiting") return ["off", "mdi:lan-disconnect", `${t(hass, "offline")}`];
   if (status === "revoked") return ["off", "mdi:link-off", t(hass, "revoked")];
   if (status === "connecting") return ["wait", "mdi:lan-pending", t(hass, "connecting")];
-  return ["off", "mdi:lan-disconnect", t(hass, "offline") + since];
+  return ["off", "mdi:lan-disconnect", t(hass, "offline")];
 };
+
+// One live subscription per site, shared by everything on the page that shows it.
+const followed = new Map();
+const follow = (hass, entryId, callback) => {
+  let source = followed.get(entryId);
+  if (!source) {
+    source = { callbacks: new Set(), data: null, stop: null };
+    followed.set(entryId, source);
+    const start = async () => {
+      if (!source.callbacks.size) return;
+      const again = () => {
+        source.stop = null;
+        setTimeout(start, 3000);
+      };
+      try {
+        const stop = await hass.connection.subscribeMessage((event) => {
+          if (event.closed) {
+            source.stop?.().catch(() => {});
+            again();
+            return;
+          }
+          source.data = { ...event, seen: event.age == null ? null : Date.now() - event.age * 1000 };
+          source.callbacks.forEach((c) => c(source.data));
+        }, { type: "site_link/status/subscribe", entry_id: entryId });
+        if (source.callbacks.size) source.stop = stop;
+        else stop().catch(() => {});
+      } catch {
+        again();
+      }
+    };
+    source.callbacks.add(callback);
+    start();
+  }
+  source.callbacks.add(callback);
+  if (source.data) callback(source.data);
+  return () => {
+    source.callbacks.delete(callback);
+    if (source.callbacks.size) return;
+    source.stop?.().catch(() => {});
+    if (followed.get(entryId) === source) followed.delete(entryId);
+  };
+};
+
+const seenText = (hass, seen) => {
+  const seconds = Math.max(0, Math.round((Date.now() - seen) / 1000));
+  return seconds < 60 ? t(hass, "secs", { n: seconds }) : ago(hass, seen);
+};
+
+// Base for elements that follow a connection and redraw every second.
+class RsmFollower extends HTMLElement {
+  follow(hass, online) {
+    this._hass = hass;
+    this._online = online;
+    if (this._id !== online.attributes.config_entry_id) {
+      this._stop();
+      this._id = online.attributes.config_entry_id;
+      this._start();
+    }
+    this.draw();
+    return this;
+  }
+  connectedCallback() { this._start(); }
+  disconnectedCallback() {
+    // Moving an element also disconnects it, for a moment.
+    queueMicrotask(() => !this.isConnected && this._stop());
+  }
+  _start() {
+    if (this._off || !this._id || !this.isConnected) return;
+    this._off = follow(this._hass, this._id, (data) => { this.data = data; this.draw(); });
+    this._tick = setInterval(() => this.draw(), 1000);
+  }
+  _stop() {
+    clearInterval(this._tick);
+    this._off?.();
+    this._off = null;
+  }
+  set(el, text) { if (el.textContent !== text) el.textContent = text; }
+}
+
+class RsmLive extends RsmFollower {
+  draw() {
+    if (!this._dot) {
+      this._dot = h("span", { class: "dot", "aria-hidden": "true" });
+      this._text = h("span");
+      this.append(this._dot, this._text);
+    }
+    const hass = this._hass;
+    const seen = this.data?.seen;
+    const online = { ...this._online, attributes: { ...this._online.attributes, ...(this.data && { status: this.data.status, next_attempt: this.data.next_attempt }) } };
+    const connected = online.attributes.status === "connected";
+    // The other site is heard from every 30 seconds. Later than this, don't call it live.
+    const live = connected && seen && Date.now() - seen < 80000;
+    this._dot.hidden = !live;
+    const state = live ? t(hass, "live") : connected && seen ? t(hass, "stale") : describe(hass, online)[2];
+    this.set(this._text, seen ? `${state} · ${t(hass, connected ? "seen" : "lastSeen", { t: seenText(hass, seen) })}` : state);
+  }
+}
+
+// When the other site was last seen, how fast it answers, and a test.
+class RsmConnection extends RsmFollower {
+  draw() {
+    const hass = this._hass;
+    if (!this._facts) {
+      this._facts = h("dl", { class: "facts plain" });
+      this._seenAt = h("dd");
+      this._latency = h("dd");
+      this._latencyLabel = h("dt");
+      this._button = h("button", { class: "act", "data-key": "test", onclick: () => this._test() });
+      this._result = h("div", { class: "result", role: "status" });
+      this._seenLabel = h("dt");
+      this._facts.append(this._seenLabel, this._seenAt, this._latencyLabel, this._latency);
+      this.append(this._facts, h("div", { class: "actions" }, this._button), this._result);
+    }
+    const { seen, latency, next_attempt: next, status } = this.data || {};
+    this.set(this._seenLabel, t(hass, "l_seen"));
+    this.set(this._seenAt, seen ? `${exact(hass, seen)} (${seenText(hass, seen)})` : t(hass, "never"));
+    this.set(this._latencyLabel, t(hass, status === "waiting" ? "next_attempt" : "l_latency"));
+    this.set(this._latency, status === "waiting" && next ? clock(hass, next) : latency != null ? `${latency} ms` : "–");
+    this._button.hidden = !hass.user?.is_admin;
+    this.set(this._button, t(hass, this._busy ? "testing" : "test"));
+  }
+  async _test() {
+    if (this._busy) return;
+    const hass = this._hass;
+    this._busy = true;
+    this._result.replaceChildren();
+    this.draw();
+    try {
+      const { ok, steps, time } = await hass.callWS({ type: "site_link/test", entry_id: this._id });
+      const text = ({ key, ok: good, problem, value }) => {
+        const values = { v: value, d: typeof value === "string" ? clock(hass, value) : "" };
+        if (good) return t(hass, `s_${key}`, values);
+        const own = key === "own_address" && TEXT.en[`p_own_${problem}`] ? "own_" : "";
+        return t(hass, `p_${own}${problem}`, values);
+      };
+      this._result.replaceChildren(
+        h("p", { class: ok ? "good" : "bad" }, h("strong", {}, t(hass, ok ? "allOk" : "notOk")), ` · ${t(hass, "tested", { t: exact(hass, time) })}`),
+        h("ul", {}, steps.map((step) => h("li", { class: step.ok ? "good" : "bad" }, h("ha-icon", { icon: step.ok ? "mdi:check-circle" : "mdi:alert-circle" }), h("span", {}, text(step))))));
+    } catch {
+      this._result.replaceChildren(h("p", { class: "bad" }, t(hass, "testFailed")));
+    }
+    this._busy = false;
+    this.draw();
+  }
+}
 
 // The last 24 hours as a strip, filled in when the history has arrived.
 const timeline = (hass, entityId) => {
@@ -294,6 +472,7 @@ const readSite = (hass, entityId) => {
     const item = { id: entry.entity_id, state, domain, name: entry.name || state.attributes.friendly_name || entry.entity_id };
     item.alert = domain === "binary_sensor" && state.state === "on" && ALERTS.has(state.attributes.device_class);
     if (domain === "button") continue;
+    if (entry.entity_category && entry.entity_id.endsWith("_last_contact")) continue;
     if (entry.entity_category) site.details.push(item);
     else (domain === "light" || domain === "switch" ? site.controls : site.readings).push(item);
   }
@@ -346,9 +525,13 @@ const STYLE = `
   .history { padding: 0 16px 14px; } .strip { display: flex; height: 12px; border-radius: 6px; overflow: hidden; margin-bottom: 6px; background: var(--secondary-background-color, #eee); }
   .strip i { flex: 0 0 0; } .strip .up, .strip .down { min-width: 3px; } .up { background: var(--success-color, #2e7d32); } .down { background: var(--error-color, #c62828); }
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 16px 16px; } .actions select { min-height: 44px; padding: 0 12px; border-radius: 22px; border: 1px solid var(--divider-color, #e0e0e0); background: transparent; color: inherit; font: inherit; } option { color: #111; background: #fff; }
+  rsm-live { display: inline; } .dot { display: inline-block; width: 8px; height: 8px; margin-inline-end: 6px; border-radius: 50%; background: var(--success-color, #2e7d32); animation: rsm-pulse 2s infinite; } .dot[hidden] { display: none; }
+  @keyframes rsm-pulse { 50% { opacity: .35; } } rsm-connection { display: block; } .facts.plain { border-top: 0; padding-bottom: 12px; } .act[hidden] { display: none; } .actions:not(:has(:not([hidden]))) { display: none; }
+  .result { padding: 0 16px 12px; font-size: 14px; } .result:empty { display: none; } .result p { margin: 0 0 4px; } .result ul { list-style: none; margin: 0; padding: 0; } .result li { display: flex; align-items: flex-start; gap: 10px; min-height: 0; padding: 5px 0; }
+  .result ha-icon { flex: none; --mdc-icon-size: 20px; } .result .good ha-icon { color: var(--success-color, #2e7d32); } .result .bad ha-icon { color: var(--error-color, #c62828); }
   .mini { display: flex; align-items: center; padding-inline-end: 16px; gap: 12px; } .mini .head { flex: 1; min-width: 0; padding: 10px 0 10px 16px; }
   .chips { display: flex; gap: 14px; font-size: 14px; font-weight: 500; white-space: nowrap; } .chips .alert { color: var(--error-color, #c62828); }
-  @media (prefers-reduced-motion: reduce) { .switch::before, .switch::after { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .dot { animation: none; } .switch::before, .switch::after { transition: none; } }
 `;
 
 class RsmCard extends HTMLElement {
@@ -404,14 +587,20 @@ class RsmCard extends HTMLElement {
   }
   header(site) {
     const hass = this._hass;
-    const [tone, , status] = describe(hass, site.online);
+    const [tone] = describe(hass, site.online);
+    this._live ||= document.createElement("rsm-live");
+    this._live.follow(hass, site.online);
     const icon = this._config.icon || site.online.attributes.icon || "mdi:cabin-a-frame";
     const name = this._config.name || site.name;
     return h("button", { class: `head ${tone}`, "data-key": "head", onclick: () => moreInfo(this, site.online.entity_id) },
       h("span", { class: "badge" }, h("ha-icon", { icon })),
       h("span", { class: "who" },
         h("div", { class: "name" }, name),
-        h("div", { class: "sub" }, status)));
+        h("div", { class: "sub" }, this._live)));
+  }
+  connection(site) {
+    this._connection ||= document.createElement("rsm-connection");
+    return this._connection.follow(this._hass, site.online);
   }
   icon(item) {
     const el = h("ha-state-icon");
@@ -443,6 +632,7 @@ class RsmSiteCard extends RsmCard {
       site.controls.length > 0 && [h("h3", {}, t(hass, "control")), h("div", { class: "rows" }, site.controls.map((item) => this.control(item, site)))],
       this._config.details && site.online.attributes.status === "offline" && h("div", { class: "note" }, t(hass, "waitRemote")),
       this.edit && h("div", { class: "actions" }, h("button", { class: "act", "data-key": "edit", onclick: () => this.edit() }, t(hass, "edit"))),
+      this._config.details && this.connection(site),
       this._config.details && timeline(hass, site.online.entity_id),
       this._config.details && h("dl", { class: "facts" }, site.details.filter((item) => item.state.state !== "unknown").flatMap((item) => [
         h("dt", {}, t(hass, DETAILS[detailKey(item)] || item.name)), h("dd", {}, this.text(item))])));
@@ -520,6 +710,16 @@ class RsmSiteMiniCard extends RsmCard {
         picked.map((i) => h("span", { title: i.name }, this.text(i))))));
   }
 }
+
+class RsmConnectionCard extends RsmCard {
+  static extraFields = [];
+  getCardSize() {
+    return 3;
+  }
+  build(site) {
+    return h("ha-card", {}, this.header(site), this.connection(site), timeline(this._hass, site.online.entity_id));
+  }
+}
 TEXT.en.f_show = "Values to show";
 TEXT.sv.f_show = "Värden som visas";
 
@@ -531,6 +731,7 @@ class RsmPanel extends HTMLElement {
     this._menu = h("ha-menu-button");
     this._title = h("h1", {}, "Remote Site Monitor");
     this._cards = new Map();
+    this._parts = new Map();
     this.shadowRoot.append(h("style", {}, `${STYLE}${EDITOR_STYLE}
       :host { min-height: 100vh; background: var(--primary-background-color); color: var(--primary-text-color); }
       header { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 0 16px; background: var(--app-header-background-color, var(--primary-color)); color: var(--app-header-text-color, #fff); }
@@ -583,7 +784,10 @@ class RsmPanel extends HTMLElement {
     const site = readSite(hass, id);
     if (!site) return h("span");
     const { share = [], control = [] } = site.online.attributes;
-    const [tone, icon, status] = describe(hass, site.online);
+    const [tone, icon] = describe(hass, site.online);
+    if (!this._parts.has(id)) this._parts.set(id, [document.createElement("rsm-live"), document.createElement("rsm-connection")]);
+    const [live, connection] = this._parts.get(id);
+    for (const part of [live, connection]) part.follow(hass, site.online);
     const entry = { config_entry_id: site.online.attributes.config_entry_id };
     const act = (service, data) => hass.callService("site_link", service, { ...entry, ...data }).catch(() => {});
     const hours = h("select", { "aria-label": t(hass, "again"), onchange: (e) => act("pause", { hours: Number(e.target.value) }) },
@@ -596,7 +800,8 @@ class RsmPanel extends HTMLElement {
       h("div", { class: `head ${tone}` },
         h("span", { class: "badge" }, h("ha-icon", { icon })),
         h("span", { class: "who" }, h("div", { class: "name" }, site.online.state === "on" ? t(hass, "mainOf", { s: site.name }) : site.name),
-          h("div", { class: "sub" }, status))),
+          h("div", { class: "sub" }, live))),
+      connection,
       timeline(hass, id),
       h("div", { class: "actions" }, h("button", { class: "act first", onclick: () => act("reconnect") }, t(hass, "reconnect")), hours,
         h("button", { class: "act", onclick: () => this._edit(id, false) }, t(hass, "edit"))),
@@ -605,11 +810,11 @@ class RsmPanel extends HTMLElement {
   }
 }
 
-for (const [name, type] of [["rsm-site-card", RsmSiteCard], ["rsm-site-mini-card", RsmSiteMiniCard], ["rsm-panel", RsmPanel]])
+for (const [name, type] of [["rsm-site-card", RsmSiteCard], ["rsm-site-mini-card", RsmSiteMiniCard], ["rsm-connection-card", RsmConnectionCard], ["rsm-live", RsmLive], ["rsm-connection", RsmConnection], ["rsm-panel", RsmPanel]])
   if (!customElements.get(name)) customElements.define(name, type);
 
 window.customCards = window.customCards || [];
 const lang = (document.documentElement.lang || navigator.language || "en").slice(0, 2);
-for (const [type, name, key] of [["rsm-site-card", "Remote Site", "d_full"], ["rsm-site-mini-card", "Remote Site Mini", "d_mini"]])
+for (const [type, name, key] of [["rsm-site-card", "Remote Site", "d_full"], ["rsm-site-mini-card", "Remote Site Mini", "d_mini"], ["rsm-connection-card", "Remote Site Connection", "d_connection"]])
   if (!window.customCards.some((c) => c.type === type))
     window.customCards.push({ type, name, description: (TEXT[lang] || TEXT.en)[key], preview: true });

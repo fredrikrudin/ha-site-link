@@ -144,6 +144,8 @@ class Site(LinkState):
         self._results: dict[int, asyncio.Future[str | None]] = {}
         self._catalogs: dict[int, list[dict[str, str]]] = {}
         self.can_manage = False
+        self.can_test = False
+        self.remote_time: Any = None
         self.mirror = Mirror(hass, entry)
 
     async def serve(
@@ -152,6 +154,10 @@ class Site(LinkState):
         """Handle an authenticated connection until it ends."""
         if hello["type"] == "leaving":
             self._issue("site_left")
+            return
+        if hello["type"] == "test":
+            # A separate connection, so that testing never disturbs the real one.
+            await channel.send("tested", time=time.time())
             return
         self._check_duplicate(str(hello.get("boot"))[:32])
 
@@ -172,15 +178,19 @@ class Site(LinkState):
             while True:
                 async with asyncio.timeout(SERVER_TIMEOUT):
                     message = await channel.receive()
-                self.last_contact = dt_util.utcnow()
+                self.touch()
                 match message["type"]:
                     case "ping":
                         await channel.send("pong", time=time.time())
                         self.notify()
+                    case "latency":
+                        value = message.get("value")
+                        self.latency = value if type(value) is int else None
                     case "pausing":
                         self._pause_until = parse_pause(message.get("until"))
                     case "features":
                         self.can_manage = message.get("manage") is True
+                        self.can_test = message.get("test") is True
                         self.notify()
                     case "catalog":
                         self._add_to_catalog(message)
@@ -189,6 +199,7 @@ class Site(LinkState):
                     case "state":
                         self.mirror.handle_state(message.get("item"))
                     case "result":
+                        self.remote_time = message.get("time")
                         result = self._results.get(message.get("id"))
                         if result and not result.done():
                             result.set_result(message.get("error"))
@@ -248,6 +259,15 @@ class Site(LinkState):
             return "no_answer"
         finally:
             del self._results[request_id]
+
+    async def async_ping(self) -> str | None:
+        """Ask for an answer now. Returns why there was none, or None."""
+        channel = self._channel
+        error = await self._request(next(self._command_ids), COMMAND_TIMEOUT, "test")
+        if error == "no_answer" and channel:
+            # No need to wait for the heartbeat. The remote site connects again.
+            await channel.close()
+        return error
 
     async def async_manage(self, kind: str, **data: Any) -> None:
         """Ask the remote site to change what it shares."""
@@ -341,6 +361,31 @@ class Hub:
         self.accepting = False  # True once this is the main site of something
         self.handshakes = 0
         self.checker = CodeChecker(hass)
+        self.seen: dict[str, float] = {}
+        self._seen_store: Store[dict[str, float]] = Store(hass, 1, f"{DOMAIN}.seen")
+
+    async def async_load(self) -> None:
+        """Load when each site was last seen."""
+        self.seen = await self._seen_store.async_load() or {}
+
+    @callback
+    def follow_seen(self, entry_id: str, link: LinkState) -> None:
+        """Restore when a site was last seen, and save it from now on."""
+        if seen := self.seen.get(entry_id):
+            link.last_contact = dt_util.utc_from_timestamp(seen)
+
+        @callback
+        def save(when: datetime) -> None:
+            self.seen[entry_id] = when.timestamp()
+            self._seen_store.async_delay_save(lambda: self.seen, 5)
+
+        link.save_seen = save
+
+    @callback
+    def forget_seen(self, entry_id: str) -> None:
+        """Forget a site that was removed."""
+        if self.seen.pop(entry_id, None):
+            self._seen_store.async_delay_save(lambda: self.seen, 5)
 
     @callback
     def open_window(self) -> PairingWindow:
@@ -517,6 +562,7 @@ async def async_get_hub(hass: HomeAssistant) -> Hub:
         data = {"private_key": new_private_key().hex()}
         await store.async_save(data)
     hub = Hub(hass, bytes.fromhex(data["private_key"]))
+    await hub.async_load()
     hass.http.register_view(PairView())
     hass.http.register_view(ConnectView())
     return hub

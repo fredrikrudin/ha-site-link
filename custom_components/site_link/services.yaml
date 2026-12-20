@@ -22,3 +22,10 @@ pause:
           step: 0.25
           unit_of_measurement: h
           mode: box
+test:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: site_link

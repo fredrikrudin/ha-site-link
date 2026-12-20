@@ -3,11 +3,18 @@
 import voluptuous as vol
 
 from homeassistant.const import ATTR_CONFIG_ENTRY_ID
-from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+    callback,
+)
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.service import async_register_admin_service
 
+from .check import async_test
 from .client import MainLink
 from .const import DOMAIN, MAX_PAUSE_HOURS
 from .state import LinkState
@@ -38,11 +45,23 @@ async def _pause(call: ServiceCall) -> None:
     await link.async_pause(call.data["hours"])
 
 
+async def _test(call: ServiceCall) -> ServiceResponse:
+    return await async_test(call.hass, _link(call))
+
+
 @callback
 def async_register_services(hass: HomeAssistant) -> None:
     """Register the actions."""
     async_register_admin_service(
         hass, DOMAIN, "reconnect", _reconnect, vol.Schema(_ENTRY)
+    )
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        "test",
+        _test,
+        vol.Schema(_ENTRY),
+        supports_response=SupportsResponse.ONLY,
     )
     hours = vol.All(vol.Coerce(float), vol.Range(0.25, MAX_PAUSE_HOURS))
     async_register_admin_service(

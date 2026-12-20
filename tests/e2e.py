@@ -100,7 +100,7 @@ class Server:
             await asyncio.sleep(0.5)
             try:
                 async with self.http.get(f"{self.url}/api/onboarding") as r:
-                    if r.status == 200:
+                    if r.status == 200 or self.token:
                         break
             except aiohttp.ClientError:
                 pass
@@ -444,6 +444,81 @@ async def check_manage(main: Server, remote: Server) -> None:
     print("ok  changed at the remote site without a code")
 
 
+async def live_status(server: Server, entry: str) -> dict:
+    """Return the first message of the live status."""
+    async with server.http.ws_connect(f"{server.url}/api/websocket") as ws:
+        await ws.receive_json()
+        await ws.send_json({"type": "auth", "access_token": server.token})
+        await ws.receive_json()
+        await ws.send_json(
+            {"id": 1, "type": "site_link/status/subscribe", "entry_id": entry}
+        )
+        assert (await ws.receive_json())["success"]
+        return (await ws.receive_json())["event"]
+
+
+async def check_status(main: Server, remote: Server, online: str) -> None:
+    """Live status, last seen, and the connection test."""
+    at_main = (await main.entries())[0]["entry_id"]
+    at_remote = (await remote.entries())[0]["entry_id"]
+
+    async def test(server: Server, entry: str) -> tuple[bool, dict]:
+        result = await server.ws_command("site_link/test", entry_id=entry)
+        return result["ok"], {s["key"]: s["problem"] for s in result["steps"]}
+
+    for server, entry in ((main, at_main), (remote, at_remote)):
+        live = await live_status(server, entry)
+        assert live["status"] == "connected" and 0 <= live["age"] < 35, live
+        assert isinstance(live["latency"], int), live
+
+    before = await main.state("sensor.rsm_cabin_disconnects")
+    ok, steps = await test(remote, at_remote)
+    assert ok and list(steps) == [
+        "address", "identity", "pairing", "answer", "clock", "live",
+    ], steps  # fmt: skip
+    ok, steps = await test(main, at_main)
+    assert ok and list(steps) == ["answer", "clock", "shared", "own_address"], steps
+    assert await main.state("sensor.rsm_cabin_disconnects") == before
+    assert not await main.issues()
+    live = await live_status(main, at_main)
+    assert live["age"] < 2, live
+    print("ok  live status and a test from both sites, connection undisturbed")
+
+    # Frozen: the test notices at once what the heartbeat takes 75 seconds to see.
+    remote.proc.send_signal(19)
+    started = time.monotonic()
+    ok, steps = await test(main, at_main)
+    assert not ok and steps["answer"] == "no_answer", steps
+    await main.wait_state(online, "off", 5)
+    took = time.monotonic() - started
+    remote.proc.send_signal(18)
+    await main.wait_state(online, "on", 30)
+    print(f"ok  a test finds a frozen site after {took:.0f} s")
+
+    await remote.stop()
+    await main.stop()
+    await main.start()
+    await asyncio.sleep(3)
+    live = await live_status(main, at_main)
+    assert live["status"] == "connecting" and 3 < live["age"] < 120, live
+    ok, steps = await test(main, at_main)
+    assert not ok and steps == {"live": "offline", "own_address": None}, steps
+    await main.stop()
+    await remote.start()
+    await asyncio.sleep(3)
+    ok, steps = await test(remote, at_remote)
+    assert not ok and steps == {"address": "refused", "live": "offline"}, steps
+    await asyncio.sleep(25)  # so that the next attempt is some time away
+    await main.start()
+    for _ in range(40):
+        ok, steps = await test(remote, at_remote)
+        if steps.get("answer", 0) is None:
+            break
+        await asyncio.sleep(0.3)
+    await main.wait_state(online, "on", 5)
+    print("ok  last seen survives a restart, and a test that works reconnects")
+
+
 async def check_reconnect(main: Server, remote: Server, online: str) -> None:
     entry = {"config_entry_id": (await remote.entries())[0]["entry_id"]}
     main_entry = {"config_entry_id": (await main.entries())[0]["entry_id"]}
@@ -546,6 +621,7 @@ async def scenario(main: Server, remote: Server) -> None:
 
     await check_sharing(main, remote)
     await check_manage(main, remote)
+    await check_status(main, remote, online)
     await check_reconnect(main, remote, online)
 
     await remote.stop(kill=True)

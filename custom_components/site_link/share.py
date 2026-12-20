@@ -142,7 +142,9 @@ class Sharer:
         try:
             while True:
                 self._restart = False
-                await self._channel.send("features", manage=await can_manage())
+                await self._channel.send(
+                    "features", manage=await can_manage(), test=True
+                )
                 await self._share()
         except ChannelError as err:
             _LOGGER.debug("Stopped sharing: %s", err)

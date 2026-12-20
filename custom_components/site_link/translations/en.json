@@ -104,7 +104,7 @@
         "name": "Connected since"
       },
       "last_contact": {
-        "name": "Last contact"
+        "name": "Last seen"
       },
       "disconnects": {
         "name": "Disconnects"
@@ -246,6 +246,16 @@
         "hours": {
           "name": "Hours",
           "description": "How long to wait."
+        }
+      }
+    },
+    "test": {
+      "name": "Test connection",
+      "description": "Checks the connection step by step and returns what works and what does not. The connection in use is not disturbed.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Site",
+          "description": "The paired site."
         }
       }
     }

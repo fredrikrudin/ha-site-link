@@ -18,7 +18,6 @@ from homeassistant.config_entries import (
 from homeassistant.const import CONF_CODE, CONF_ICON, CONF_NAME, CONF_URL
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.selector import (
     EntitySelector,
     EntitySelectorConfig,
@@ -34,6 +33,7 @@ from homeassistant.helpers.selector import (
 from homeassistant.util import dt as dt_util
 
 from .channel import ChannelError
+from .check import own_url
 from .client import (
     InvalidUrl,
     Revoked,
@@ -238,15 +238,8 @@ class SiteLinkConfigFlow(ConfigFlow, domain=DOMAIN):
         """Open the pairing window and show the address."""
         if user_input is not None:
             return await self.async_step_code()
-        try:
-            url = get_url(
-                self.hass, allow_internal=False, prefer_cloud=True, require_ssl=True
-            )
-        except NoURLAvailableError:
-            try:
-                url = get_url(self.hass, allow_external=False)
-            except NoURLAvailableError:
-                return self.async_abort(reason="no_url")
+        if not (url := own_url(self.hass)):
+            return self.async_abort(reason="no_url")
         if self._window is None:
             self._window = self._hub.open_window()
         return self.async_show_form(

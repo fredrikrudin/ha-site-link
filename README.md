@@ -2,7 +2,7 @@
 
 Follow a remote Home Assistant (a cabin, a boat, a caravan) from your main one, and control the lights, switches and plugs you approve.
 
-> **0.2.0, a prototype.** Tested between two local Home Assistant 2026.12 servers, not yet through Nabu Casa. Don't rely on it for alarms, heating or frost protection.
+> **0.3.0, a prototype.** Tested between two local Home Assistant 2026.12 servers, not yet through Nabu Casa. Don't rely on it for alarms, heating or frost protection.
 
 Only the main site must be reachable, for example through Nabu Casa. The remote site connects out over port 443, so it needs no open ports, VPN or subscription.
 
@@ -88,9 +88,31 @@ entity: binary_sensor.rsm_cabin_online
 show: [sensor.rsm_cabin_indoor]
 ```
 
+```yaml
+type: custom:rsm-connection-card  # live status, last seen and a test
+entity: binary_sensor.rsm_cabin_online
+```
+
 Each site has an icon, a cabin by default. Change it on the main site: Settings > Devices & services > Remote Site Monitor > Configure.
 
 `confirm` is a question in the card. It is not a lock: other cards and automations can use the same entities without it.
+
+## Connection status and test
+
+![A test that works, a lost connection, and a test that shows why](docs/status.png)
+
+- **Live** means that the other site was heard from in the last 80 seconds. They talk at least every 30 seconds. The text counts the seconds while you watch.
+- **Last seen** is kept when Home Assistant restarts. After a power cut it can be up to 15 minutes too old.
+- **Test connection** goes through the connection step by step and says what is wrong. It can be used from both sites, by administrators.
+
+| | The test checks |
+|---|---|
+| Remote site | The main site's address, that it really is your main site, the pairing, the response time, the clocks, and that the connection is up |
+| Main site | That the remote site answers, the response time, the clocks, how much it shares, and that this site's own address answers |
+
+The main site can't call a remote site that is offline. It then says when the site was last seen, and checks its own side. A test from the remote site uses a connection of its own, so the one in use is not disturbed. If the test works while the site is waiting for its next attempt, it reconnects at once.
+
+In automations, use the action `site_link.test`. It returns `ok` and a list of `steps`.
 
 ## Reconnect
 
@@ -99,6 +121,7 @@ A lost connection is retried by itself, after 2 seconds at first and at most abo
 | Action | Where | |
 |---|---|---|
 | `site_link.reconnect` | Both | On the main site only while connected, because it can't call the remote site |
+| `site_link.test` | Both | Returns the result of a test |
 | `site_link.pause` | Remote | `hours`, 0.25 to 168. A restart ends the pause |
 
 A pause also stops monitoring and control from the main site, and only someone at the remote site can end it early.
@@ -142,7 +165,7 @@ With `homeassistant` and `noiseprotocol` installed:
 ```sh
 python tests/commands.py   # commands that must be refused
 python tests/codes.py      # codes from an authenticator app
-python tests/e2e.py        # two real servers, about 5 minutes
+python tests/e2e.py        # two real servers, about 8 minutes
 ```
 
 ## More

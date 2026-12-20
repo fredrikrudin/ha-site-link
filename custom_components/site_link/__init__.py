@@ -45,6 +45,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SiteLinkConfigEntry) -> 
         if entry.data[CONF_ROLE] == ROLE_MAIN
         else MainLink(hass, hub, entry)
     )
+    hub.follow_seen(entry.entry_id, link)
     entry.runtime_data = link
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_options_changed))
@@ -77,6 +78,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: SiteLinkConfigEntry) ->
     """Disconnect. Background tasks are cancelled by Home Assistant."""
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
+    entry.runtime_data.close()
     if isinstance(entry.runtime_data, Site):
         hub = await async_get_hub(hass)
         hub.sites.pop(entry.data[CONF_PEER_KEY], None)
@@ -88,7 +90,9 @@ async def async_remove_entry(hass: HomeAssistant, entry: SiteLinkConfigEntry) ->
     """Clean up. A site removed on the main side is told when it reconnects."""
     for key in ("revoked", "site_left", "duplicate_site"):
         ir.async_delete_issue(hass, DOMAIN, f"{key}_{entry.entry_id}")
+    hub = await async_get_hub(hass)
+    hub.forget_seen(entry.entry_id)
     if entry.data[CONF_ROLE] == ROLE_REMOTE:
-        await async_say_goodbye(hass, await async_get_hub(hass), entry.data)
+        await async_say_goodbye(hass, hub, entry.data)
     if not hass.config_entries.async_entries(DOMAIN):
         async_remove_frontend(hass)

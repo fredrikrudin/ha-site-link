@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 
 from homeassistant.core import CALLBACK_TYPE, callback
 from homeassistant.util import dt as dt_util
+
+from .const import SEEN_SAVE
 
 
 class Status(StrEnum):
@@ -36,6 +38,10 @@ class LinkState:
         self.latency: int | None = None
         self._listeners: set[CALLBACK_TYPE] = set()
         self._online_listeners: set[CALLBACK_TYPE] = set()
+        self._live_listeners: set[CALLBACK_TYPE] = set()
+        self.closed = False
+        self.save_seen: Callable[[datetime], None] = lambda _seen: None
+        self._seen_saved: datetime | None = None
 
     @callback
     def add_listener(self, listener: CALLBACK_TYPE) -> Callable[[], None]:
@@ -50,6 +56,36 @@ class LinkState:
         return lambda: self._online_listeners.discard(listener)
 
     @callback
+    def add_live_listener(self, listener: CALLBACK_TYPE) -> Callable[[], None]:
+        """Call listener on every sign of life, which can be often."""
+        self._live_listeners.add(listener)
+        return lambda: self._live_listeners.discard(listener)
+
+    @callback
+    def touch(self) -> None:
+        """Remember that the other site was heard from just now."""
+        self.last_contact = now = dt_util.utcnow()
+        if not self._seen_saved or now - self._seen_saved > timedelta(
+            seconds=SEEN_SAVE
+        ):
+            self._save_seen()
+        for listener in list(self._live_listeners):
+            listener()
+
+    @callback
+    def _save_seen(self) -> None:
+        if self.last_contact:
+            self._seen_saved = self.last_contact
+            self.save_seen(self.last_contact)
+
+    @callback
+    def close(self) -> None:
+        """Tell everyone who follows this that it is no longer used."""
+        self.closed = True
+        for listener in list(self._live_listeners):
+            listener()
+
+    @callback
     def _notify_online(self) -> None:
         for listener in list(self._online_listeners):
             listener()
@@ -58,7 +94,7 @@ class LinkState:
     @callback
     def notify(self) -> None:
         """Tell the entities that something changed."""
-        for listener in list(self._listeners):
+        for listener in [*self._listeners, *self._live_listeners]:
             listener()
 
     @callback
@@ -67,7 +103,8 @@ class LinkState:
         self.online = True
         self.status = Status.CONNECTED
         self.next_attempt = None
-        self.connected_since = self.last_contact = dt_util.utcnow()
+        self.connected_since = dt_util.utcnow()
+        self.touch()
         self._notify_online()
 
     @callback
@@ -91,6 +128,7 @@ class LinkState:
         """Mark as disconnected."""
         if self.online:
             self.disconnects += 1
+            self._save_seen()
         self.online = False
         self.connected_since = None
         self.latency = None

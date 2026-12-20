@@ -1,15 +1,22 @@
 """Commands for the status page: show and change what is shared."""
 
+import asyncio
 from typing import Any
 
 import voluptuous as vol
 
+from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import Unauthorized
+from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 
+from .check import async_test
 from .const import CONF_CONTROL, CONF_SHARE, DOMAIN
 from .hub import Site
 from .manage import ManageError, catalog, change_sharing
+from .state import LinkState
 
 _IDS = [str]
 
@@ -122,8 +129,91 @@ async def ws_remove(
     connection.send_result(msg["id"])
 
 
+@websocket_api.websocket_command(
+    {vol.Required("type"): "site_link/status/subscribe", vol.Required("entry_id"): str}
+)
+@callback
+def ws_subscribe_status(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Follow a connection live, at most one message per second."""
+    try:
+        entry = _entry(hass, msg)
+    except ManageError as err:
+        connection.send_error(msg["id"], str(err), str(err))
+        return
+    online = er.async_get(hass).async_get_entity_id(
+        "binary_sensor", DOMAIN, f"{entry.entry_id}_online"
+    )
+    if not online or not connection.user.permissions.check_entity(online, POLICY_READ):
+        raise Unauthorized
+    link: LinkState = entry.runtime_data
+    waiting: asyncio.TimerHandle | None = None
+    sent = 0.0
+
+    @callback
+    def send() -> None:
+        nonlocal waiting, sent
+        waiting, sent = None, hass.loop.time()
+        seen = link.last_contact
+        # An age, because the clock in the browser may be wrong.
+        age = (dt_util.utcnow() - seen).total_seconds() if seen else None
+        connection.send_event(
+            msg["id"],
+            {
+                "closed": link.closed,
+                "status": link.status,
+                "age": age,
+                "latency": link.latency,
+                "next_attempt": link.next_attempt,
+            },
+        )
+
+    @callback
+    def changed() -> None:
+        nonlocal waiting
+        if not waiting:
+            waiting = hass.loop.call_at(max(sent + 1, hass.loop.time()), send)
+
+    stop = link.add_live_listener(changed)
+
+    @callback
+    def unsubscribe() -> None:
+        stop()
+        if waiting:
+            waiting.cancel()
+
+    connection.subscriptions[msg["id"]] = unsubscribe
+    connection.send_result(msg["id"])
+    send()
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "site_link/test", vol.Required("entry_id"): str}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_test(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Test a connection."""
+    try:
+        link = _entry(hass, msg).runtime_data
+    except ManageError as err:
+        connection.send_error(msg["id"], str(err), str(err))
+        return
+    connection.send_result(msg["id"], await async_test(hass, link))
+
+
 @callback
 def async_register_commands(hass: HomeAssistant) -> None:
     """Register the commands."""
-    for command in (ws_list, ws_open, ws_save, ws_remove):
+    for command in (
+        ws_list,
+        ws_open,
+        ws_save,
+        ws_remove,
+        ws_subscribe_status,
+        ws_test,
+    ):
         websocket_api.async_register_command(hass, command)

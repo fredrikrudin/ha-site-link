@@ -13,7 +13,17 @@ import secrets
 import time
 from typing import Any
 
-from aiohttp import ClientError, ClientWSTimeout
+from aiohttp import (
+    ClientConnectorCertificateError,
+    ClientConnectorDNSError,
+    ClientConnectorError,
+    ClientConnectorSSLError,
+    ClientError,
+    ClientOSError,
+    ClientWSTimeout,
+    ServerDisconnectedError,
+    WSServerHandshakeError,
+)
 from yarl import URL
 
 from homeassistant.config_entries import ConfigEntry
@@ -50,6 +60,35 @@ BOOT_ID = secrets.token_hex(8)
 
 class InvalidUrl(Exception):
     """The address cannot be used."""
+
+
+class ConnectError(ChannelError):
+    """There was no connection to the main site. The text is a translation key."""
+
+
+def connect_problem(err: Exception) -> str:
+    """Say what went wrong, in a way that helps to fix it."""
+    match err:
+        case ClientConnectorDNSError():
+            return "dns"
+        case ClientConnectorCertificateError():
+            return "certificate"
+        case WSServerHandshakeError(status=404):
+            return "not_found"
+        case TimeoutError():
+            return "timeout"
+        case (
+            ClientConnectorSSLError()
+            | ServerDisconnectedError()
+            | ClientConnectorError(os_error=ConnectionResetError())
+        ):
+            # Nabu Casa does this while the main site is not connected to it.
+            return "closed"
+        case ClientConnectorError():
+            return "refused"
+        case ClientOSError():
+            return "closed"
+    return "other"
 
 
 class Revoked(Exception):
@@ -91,7 +130,7 @@ async def open_channel(
                 timeout=ClientWSTimeout(ws_close=5),
             )
     except (ClientError, TimeoutError, OSError) as err:
-        raise ChannelError(f"cannot connect: {type(err).__name__}") from err
+        raise ConnectError(connect_problem(err)) from err
     try:
         yield await handshake(
             ws,
@@ -247,29 +286,34 @@ class MainLink(LinkState):
         """Handle messages, and check that the main site still answers."""
         ping_sent: float | None = None
         ping_wall = 0.0
+        wait = 1  # the first one soon, to know the response time
         while True:
             try:
-                async with asyncio.timeout(
-                    PING_INTERVAL if ping_sent is None else PONG_TIMEOUT
-                ):
+                async with asyncio.timeout(wait if ping_sent is None else PONG_TIMEOUT):
                     message = await channel.receive()
             except TimeoutError:
                 if ping_sent is not None:
                     raise ChannelError("no answer") from None
                 ping_sent, ping_wall = time.monotonic(), time.time()
                 await channel.send("ping")
+                wait = PING_INTERVAL
                 continue
+            self.touch()
             if message["type"] == "command":
                 sharer.handle_command(message)
             elif message["type"] in ("manage_open", "manage_save", "manage_remove"):
                 manager.handle(message)
+            elif message["type"] == "test":
+                await channel.send(
+                    "result", id=message.get("id"), error=None, time=time.time()
+                )
             elif message["type"] == "pong" and ping_sent is not None:
                 self.latency = round((time.monotonic() - ping_sent) * 1000)
                 # A pong that was stuck on the way says nothing about the clock.
                 if abs(time.time() - ping_wall) < 5:
                     sharer.set_clock(message.get("time"))
-                self.last_contact = dt_util.utcnow()
                 ping_sent = None
+                await channel.send("latency", value=self.latency)
                 self.notify()
 
 

@@ -40,6 +40,8 @@ SERVER_TIMEOUT = 75  # main site: silence before a site counts as offline
 STARTUP_GRACE = 90  # "unknown" rather than "offline" right after a start
 BACKOFF_MIN = 2
 BACKOFF_MAX = 300
+SEEN_SAVE = 900  # how often "last seen" is saved while connected
+MAX_CLOCK_DIFFERENCE = 20  # seconds, before codes may be refused
 STABLE_AFTER = 60  # a connection this old resets the backoff
 
 MAX_MESSAGE = 65535

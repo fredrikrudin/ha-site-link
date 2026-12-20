@@ -104,7 +104,7 @@
         "name": "Ansluten sedan"
       },
       "last_contact": {
-        "name": "Senaste kontakt"
+        "name": "Senast sedd"
       },
       "disconnects": {
         "name": "Avbrott"
@@ -246,6 +246,16 @@
         "hours": {
           "name": "Timmar",
           "description": "Hur länge den ska vänta."
+        }
+      }
+    },
+    "test": {
+      "name": "Testa anslutningen",
+      "description": "Kontrollerar anslutningen steg för steg och returnerar vad som fungerar och inte. Den anslutning som används störs inte.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Plats",
+          "description": "Den parkopplade platsen."
         }
       }
     }

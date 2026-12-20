@@ -2,6 +2,25 @@
 
 What was done, why, and what is still unknown. Newest first.
 
+## 2026-12-20: 0.3.0
+
+**Added**
+- Live status on the cards and the status page, with "seen 4 s ago" that counts while you watch.
+- Last seen, which is kept when Home Assistant restarts.
+- "Test connection" at both sites, and the action `site_link.test`. It says what works and what is wrong, for example that the main site is not connected to Nabu Casa.
+- A card for the connection only.
+- The response time is now measured right after connecting, and shown at the main site too.
+
+**Decided**
+- The test from the remote site uses a connection of its own, so the one in use is not disturbed.
+- A test that gets no answer closes the dead connection. A frozen site is then found in 10 seconds instead of 75.
+- Live updates go straight to the browser and are not saved in the database, where they would add thousands of rows a day.
+
+**Tested**
+- `tests/e2e.py`: 32 steps between two local servers, all passed. New: the live status, the test from both sites, a frozen site, and last seen after a restart.
+- The reasons for a failed connection, against small servers that fail in six different ways.
+- The cards in Home Assistant 2026.12.3 while a site was turned off and on.
+
 ## 2026-12-20: 0.2.0
 
 **Added**
@@ -61,6 +80,8 @@ What was done, why, and what is still unknown. Newest first.
 
 - [ ] Run through Nabu Casa for several days. Note disconnects, the source address and how fast an outage is noticed.
 - [ ] Test the wizard and the cards in the mobile apps.
+- [ ] Consider cameras: a still picture over the existing connection, and video with WebRTC.
+- [ ] Check what the test says when the main site is offline in Nabu Casa. The text for that is based on how the connection is expected to fail.
 - [ ] Consider a code sent by the remote site to your phone, with a text saying exactly what changes. A hijacked main site could then not swap the change.
 - [ ] Decide if every single change should need approval at the remote site, or if approving each device once is enough.
 - [ ] Publish a GitHub release, so that HACS shows versions.
