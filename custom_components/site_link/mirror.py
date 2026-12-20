@@ -101,6 +101,11 @@ class Mirror:
         return lambda: listeners.discard(listener)
 
     @callback
+    def start(self) -> None:
+        """Forget a list that was cut off when the last connection ended."""
+        self._incoming = {}
+
+    @callback
     def handle_state(self, item: Any) -> None:
         """Update one entity. New ones only arrive in a snapshot."""
         entity = RemoteEntity.parse(item)

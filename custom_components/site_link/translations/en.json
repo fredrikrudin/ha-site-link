@@ -58,6 +58,14 @@
         "data_description": {
           "control": "These are also shown. Everything else can only be read."
         }
+      },
+      "approver": {
+        "title": "Change this later from “{name}”?",
+        "description": "Useful if this site is far away. You can then add and remove what is shared from {name}. Adding needs a code from your authenticator app, and the code is checked here.\n\nThis uses the app that a user of **this** Home Assistant has turned on under Profile > Security > Multi-factor authentication. Nobody to choose? Turn it on there first, then come back under Configure.\n\nRemoving needs no code. Locks, alarm panels and cameras can't be shared.",
+        "data": {
+          "approver": "Whose code to accept",
+          "code": "Code from the app, to test it now"
+        }
       }
     },
     "progress": {
@@ -68,7 +76,10 @@
       "cannot_connect": "Couldn't reach the main site. Check the address, and that the pairing step is open there.",
       "wrong_code": "No waiting site has that code.",
       "same_site": "That is the address of this Home Assistant. Enter the address of the other one.",
-      "not_the_same_site": "Your main site didn't answer at this address."
+      "not_the_same_site": "Your main site didn't answer at this address.",
+      "locked": "Too many wrong codes. Try again later.",
+      "manage_off": "This user has no authenticator app turned on.",
+      "wrong_app_code": "That code is not right, or was already used. Wait for the next one. If it keeps failing, check the clock on this Home Assistant."
     },
     "abort": {
       "no_url": "This Home Assistant has no address that can be reached. Turn on remote access or set an address under Settings > System > Network.",
@@ -142,14 +153,10 @@
   "options": {
     "step": {
       "init": {
-        "title": "What should “{name}” see?",
-        "description": "Nothing is shared until you choose it. Motion and presence can reveal when nobody is here.\n\nOnly the lights, switches and plugs you approve for control can be turned on or off from {name}. Check what a switch really controls before you approve it.",
-        "data": {
-          "share": "Show on the main site",
-          "control": "Approve for control from the main site"
-        },
-        "data_description": {
-          "control": "These are also shown. Everything else can only be read."
+        "title": "Change settings",
+        "menu_options": {
+          "share": "What “{name}” can see and control",
+          "approver": "Changes from “{name}”, with a code"
         }
       },
       "site": {
@@ -161,7 +168,31 @@
         "data_description": {
           "icon": "Shown on the cards and the status page."
         }
+      },
+      "share": {
+        "title": "What should “{name}” see?",
+        "description": "Nothing is shared until you choose it. Motion and presence can reveal when nobody is here.\n\nOnly the lights, switches and plugs you approve for control can be turned on or off from {name}. Check what a switch really controls before you approve it.",
+        "data": {
+          "share": "Show on the main site",
+          "control": "Approve for control from the main site"
+        },
+        "data_description": {
+          "control": "These are also shown. Everything else can only be read."
+        }
+      },
+      "approver": {
+        "title": "Change this later from “{name}”?",
+        "description": "Useful if this site is far away. You can then add and remove what is shared from {name}. Adding needs a code from your authenticator app, and the code is checked here.\n\nThis uses the app that a user of **this** Home Assistant has turned on under Profile > Security > Multi-factor authentication. Nobody to choose? Turn it on there first, then come back under Configure.\n\nRemoving needs no code. Locks, alarm panels and cameras can't be shared.",
+        "data": {
+          "approver": "Whose code to accept",
+          "code": "Code from the app, to test it now"
+        }
       }
+    },
+    "error": {
+      "locked": "Too many wrong codes. Try again later.",
+      "manage_off": "This user has no authenticator app turned on.",
+      "wrong_app_code": "That code is not right, or was already used. Wait for the next one. If it keeps failing, check the clock on this Home Assistant."
     }
   },
   "exceptions": {
@@ -216,6 +247,13 @@
           "name": "Hours",
           "description": "How long to wait."
         }
+      }
+    }
+  },
+  "selector": {
+    "approver": {
+      "options": {
+        "off": "Nobody: only change it at this site"
       }
     }
   }

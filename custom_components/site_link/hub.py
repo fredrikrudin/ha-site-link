@@ -30,6 +30,8 @@ from .const import (
     CONF_ROLE,
     DOMAIN,
     HANDSHAKE_TIMEOUT,
+    MANAGE_TIMEOUT,
+    MAX_CATALOG,
     MAX_CODE_ATTEMPTS,
     MAX_HANDSHAKES,
     MAX_MESSAGE,
@@ -43,6 +45,8 @@ from .const import (
     ROLE_MAIN,
     SERVER_TIMEOUT,
 )
+from .manage import ManageError
+from .mfa import CodeChecker
 from .mirror import Mirror
 from .state import LinkState, Status
 
@@ -138,6 +142,8 @@ class Site(LinkState):
         self._old_boots: set[str] = set()
         self._command_ids = count(1)
         self._results: dict[int, asyncio.Future[str | None]] = {}
+        self._catalogs: dict[int, list[dict[str, str]]] = {}
+        self.can_manage = False
         self.mirror = Mirror(hass, entry)
 
     async def serve(
@@ -158,6 +164,8 @@ class Site(LinkState):
         try:
             await channel.send("welcome", version=PROTOCOL_VERSION, time=time.time())
             self.source = source
+            self.can_manage = False
+            self.mirror.start()
             self._pause_until = None
             ir.async_delete_issue(self.hass, DOMAIN, f"site_left_{self.entry.entry_id}")
             self.set_online()
@@ -171,6 +179,11 @@ class Site(LinkState):
                         self.notify()
                     case "pausing":
                         self._pause_until = parse_pause(message.get("until"))
+                    case "features":
+                        self.can_manage = message.get("manage") is True
+                        self.notify()
+                    case "catalog":
+                        self._add_to_catalog(message)
                     case "snapshot":
                         self.mirror.handle_snapshot(message)
                     case "state":
@@ -205,28 +218,78 @@ class Site(LinkState):
         self, entity_id: str, service: str, data: dict[str, Any]
     ) -> None:
         """Ask the remote site to do something, now or not at all."""
-        if not self.online or not self._channel:
-            raise self._command_error("offline")
-        command_id = next(self._command_ids)
-        result = self._results[command_id] = asyncio.get_running_loop().create_future()
-        try:
-            async with asyncio.timeout(COMMAND_TIMEOUT):
-                await self._channel.send(
-                    "command",
-                    id=command_id,
-                    entity=entity_id,
-                    service=service,
-                    data=data,
-                    time=time.time(),
-                )
-                error = await result
-        except (ChannelError, TimeoutError) as err:
-            raise self._command_error("no_answer") from err
-        finally:
-            del self._results[command_id]
+        error = await self._request(
+            next(self._command_ids),
+            COMMAND_TIMEOUT,
+            "command",
+            entity=entity_id,
+            service=service,
+            data=data,
+            time=time.time(),
+        )
+        if error in ("offline", "no_answer"):
+            raise self._command_error(error)
         if error:
             known = ("not_allowed", "too_old", "unavailable")
             raise self._command_error(error if error in known else "failed")
+
+    async def _request(
+        self, request_id: int, timeout: float, kind: str, **data: Any
+    ) -> str | None:
+        """Send a request, and return why it failed, or None."""
+        if not self.online or not self._channel:
+            return "offline"
+        result = self._results[request_id] = asyncio.get_running_loop().create_future()
+        try:
+            async with asyncio.timeout(timeout):
+                await self._channel.send(kind, id=request_id, **data)
+                return await result
+        except (ChannelError, TimeoutError):
+            return "no_answer"
+        finally:
+            del self._results[request_id]
+
+    async def async_manage(self, kind: str, **data: Any) -> None:
+        """Ask the remote site to change what it shares."""
+        await self._manage(next(self._command_ids), kind, **data)
+
+    async def async_manage_open(self, code: str) -> list[dict[str, str]]:
+        """Ask for everything that can be shared, with a code checked there."""
+        request_id = next(self._command_ids)
+        self._catalogs[request_id] = []
+        try:
+            await self._manage(request_id, "manage_open", code=code)
+            return self._catalogs[request_id]
+        finally:
+            del self._catalogs[request_id]
+
+    async def _manage(self, request_id: int, kind: str, **data: Any) -> None:
+        if error := await self._request(request_id, MANAGE_TIMEOUT, kind, **data):
+            raise ManageError(error if isinstance(error, str) else "failed")
+
+    @callback
+    def _add_to_catalog(self, message: dict[str, Any]) -> None:
+        """Collect part of a list that this site asked for."""
+        found = self._catalogs.get(message.get("id"))
+        items = message.get("items")
+        if found is None or not isinstance(items, list):
+            return
+        for item in items:
+            match item:
+                case {
+                    "id": str(id_),
+                    "name": str(name),
+                    "area": str(area),
+                    "level": "" | "show" | "control" as level,
+                } if len(found) < MAX_CATALOG and len(id_) <= 255:
+                    found.append(
+                        {
+                            "id": id_,
+                            "name": name[:80],
+                            "area": area[:40],
+                            "level": level,
+                        }
+                    )
 
     def _command_error(self, key: str) -> HomeAssistantError:
         return HomeAssistantError(
@@ -277,6 +340,7 @@ class Hub:
         self.pending: dict[str, float] = {}
         self.accepting = False  # True once this is the main site of something
         self.handshakes = 0
+        self.checker = CodeChecker(hass)
 
     @callback
     def open_window(self) -> PairingWindow:

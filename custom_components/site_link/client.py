@@ -18,7 +18,7 @@ from yarl import URL
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_URL
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util import dt as dt_util
@@ -39,6 +39,7 @@ from .const import (
     STABLE_AFTER,
 )
 from .hub import Hub
+from .manage import Manager, async_can_manage
 from .share import Sharer
 from .state import LinkState, Status
 
@@ -125,8 +126,16 @@ class MainLink(LinkState):
         self.hub = hub
         self.entry = entry
         self._channel: SecureChannel | None = None
+        self._sharer: Sharer | None = None
         self._wake = asyncio.Event()
         self._pause_until: datetime | None = None
+
+    @callback
+    def options_changed(self) -> None:
+        """Apply new choices, without a new connection."""
+        if self._sharer:
+            self._sharer.update()
+        self.notify()
 
     async def async_reconnect(self) -> None:
         """Connect now, also when paused or revoked."""
@@ -217,19 +226,24 @@ class MainLink(LinkState):
             if self._pause_until:
                 return
             self._channel = channel
-            sharer = Sharer(self.hass, self.entry, channel)
+            sharer = self._sharer = Sharer(self.hass, self.entry, channel)
+            manager = Manager(self.hass, self.entry, channel, self.hub.checker)
             sharer.set_clock(welcome.get("time"))
             self.set_online()
             sending = self.hass.async_create_background_task(
-                sharer.run(), "site_link sharing"
+                sharer.run(lambda: async_can_manage(self.hass, self.entry)),
+                "site_link sharing",
             )
             try:
-                await self._listen(channel, sharer)
+                await self._listen(channel, sharer, manager)
             finally:
+                self._sharer = None
                 sending.cancel()
                 sharer.stop()
 
-    async def _listen(self, channel: SecureChannel, sharer: Sharer) -> None:
+    async def _listen(
+        self, channel: SecureChannel, sharer: Sharer, manager: Manager
+    ) -> None:
         """Handle messages, and check that the main site still answers."""
         ping_sent: float | None = None
         ping_wall = 0.0
@@ -247,6 +261,8 @@ class MainLink(LinkState):
                 continue
             if message["type"] == "command":
                 sharer.handle_command(message)
+            elif message["type"] in ("manage_open", "manage_save", "manage_remove"):
+                manager.handle(message)
             elif message["type"] == "pong" and ping_sent is not None:
                 self.latency = round((time.monotonic() - ping_sent) * 1000)
                 # A pong that was stuck on the way says nothing about the clock.

@@ -6,7 +6,7 @@ This site decides. Nothing the main site sends can widen these rules.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 import logging
 import time
 from typing import Any
@@ -109,11 +109,8 @@ class Sharer:
         self._hass = hass
         self._entry = entry
         self._channel = channel
-        options = clean_options(
-            hass, entry.options.get(CONF_SHARE, ()), entry.options.get(CONF_CONTROL, ())
-        )
-        self._shared = options[CONF_SHARE]
-        self._control = frozenset(options[CONF_CONTROL])
+        self._restart = False
+        self._load_options()
         self._changed: set[str] = set()
         self._wake = asyncio.Event()
         self._commands: set[asyncio.Task[None]] = set()
@@ -124,28 +121,57 @@ class Sharer:
         if isinstance(main_time, int | float):
             self._clock_offset = main_time - time.time()
 
-    async def run(self) -> None:
-        """Send everything once, then every change."""
+    def _load_options(self) -> None:
+        options = clean_options(
+            self._hass,
+            self._entry.options.get(CONF_SHARE, ()),
+            self._entry.options.get(CONF_CONTROL, ()),
+        )
+        self._shared = options[CONF_SHARE]
+        self._control = frozenset(options[CONF_CONTROL])
+
+    @callback
+    def update(self) -> None:
+        """Apply new choices at once, without a new connection."""
+        self._load_options()
+        self._restart = True
+        self._wake.set()
+
+    async def run(self, can_manage: Callable[[], Awaitable[bool]]) -> None:
+        """Keep the main site up to date."""
+        try:
+            while True:
+                self._restart = False
+                await self._channel.send("features", manage=await can_manage())
+                await self._share()
+        except ChannelError as err:
+            _LOGGER.debug("Stopped sharing: %s", err)
+
+    async def _share(self) -> None:
+        """Send everything once, then every change, until the choices change."""
+        shared = self._shared
+        self._changed.clear()
         unsubscribe = async_track_state_change_event(
-            self._hass, self._shared, self._state_changed
+            self._hass, shared, self._state_changed
         )
         try:
-            items = [self._describe(entity_id) for entity_id in self._shared]
+            items = [self._describe(entity_id) for entity_id in shared]
             for start in range(0, max(len(items), 1), SNAPSHOT_CHUNK):
                 await self._channel.send(
                     "snapshot",
                     items=items[start : start + SNAPSHOT_CHUNK],
                     last=start + SNAPSHOT_CHUNK >= len(items),
                 )
-            while True:
+            while not self._restart:
                 await self._wake.wait()
                 self._wake.clear()
                 changed, self._changed = self._changed, set()
                 for entity_id in changed:
-                    await self._channel.send("state", item=self._describe(entity_id))
+                    if entity_id in self._shared:
+                        await self._channel.send(
+                            "state", item=self._describe(entity_id)
+                        )
                 await asyncio.sleep(0.2)  # merges bursts of changes
-        except ChannelError as err:
-            _LOGGER.debug("Stopped sharing: %s", err)
         finally:
             unsubscribe()
 

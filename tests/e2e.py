@@ -7,12 +7,16 @@ Usage, in an environment with homeassistant installed:
 from __future__ import annotations
 
 import asyncio
+import base64
+import hmac
 import json
 from pathlib import Path
 import re
 import shutil
+import struct
 import sys
 import tempfile
+import time
 
 import aiohttp
 
@@ -160,13 +164,14 @@ class Server:
     async def entries(self) -> list[dict]:
         return await self.api("GET", "config/config_entries/entry?domain=site_link")
 
-    async def ws_command(self, kind: str) -> dict:
+    async def ws_command(self, kind: str, **data) -> dict:
         async with self.http.ws_connect(f"{self.url}/api/websocket") as ws:
             await ws.receive_json()
             await ws.send_json({"type": "auth", "access_token": self.token})
             await ws.receive_json()
-            await ws.send_json({"id": 1, "type": kind})
-            return (await ws.receive_json())["result"]
+            await ws.send_json({"id": 1, "type": kind, **data})
+            answer = await ws.receive_json()
+            return answer["result"] if answer["success"] else answer["error"]["code"]
 
     async def issues(self) -> list[str]:
         result = await self.ws_command("repairs/list_issues")
@@ -210,6 +215,8 @@ async def pair(main: Server, remote: Server) -> tuple[dict, dict]:
         r = await remote.flow({}, r["flow_id"])
     if r.get("step_id") == "share":
         r = await remote.flow(SHARE, r["flow_id"])
+        assert r["step_id"] == "approver", r
+        r = await remote.flow({"approver": "off"}, r["flow_id"])
     return m, r
 
 
@@ -302,6 +309,10 @@ async def check_sharing(main: Server, remote: Server) -> None:
     )
     step = await remote.api(
         "POST", f"config/config_entries/options/flow/{step['flow_id']}",
+        {"next_step_id": "share"},
+    )  # fmt: skip
+    step = await remote.api(
+        "POST", f"config/config_entries/options/flow/{step['flow_id']}",
         {"share": ["sensor.indoor", "switch.heater"], "control": ["light.porch"]},
     )  # fmt: skip
     assert step["type"] == "create_entry", step
@@ -309,6 +320,128 @@ async def check_sharing(main: Server, remote: Server) -> None:
     await main.wait_state(plug, "missing", 5)
     await main.wait_state("binary_sensor.rsm_cabin_leak", "missing", 5)
     print("ok  withdrawn approval turns the plug read-only, unshared sensor is gone")
+
+
+def totp(secret: str) -> str:
+    """Do what an authenticator app does (RFC 6238)."""
+    key = base64.b32decode(secret + "=" * (-len(secret) % 8))
+    digest = hmac.digest(key, struct.pack(">Q", int(time.time() // 30)), "sha1")
+    start = digest[-1] & 15
+    number = int.from_bytes(digest[start : start + 4]) & 0x7FFFFFFF
+    return f"{number % 1_000_000:06}"
+
+
+async def next_code(secret: str) -> str:
+    """Wait for a code that was not used yet."""
+    await asyncio.sleep(30.5 - time.time() % 30)
+    return totp(secret)
+
+
+async def check_manage(main: Server, remote: Server) -> None:
+    """Change what is shared from the main site, approved with a code."""
+    entry = (await main.entries())[0]["entry_id"]
+    here = (await remote.entries())[0]["entry_id"]
+
+    async def ask(command: str, **data):
+        return await main.ws_command(
+            f"site_link/sharing/{command}", entry_id=entry, **data
+        )
+
+    async def options(*steps: dict) -> dict:
+        path = "config/config_entries/options/flow"
+        step = await remote.api("POST", path, {"handler": here})
+        for data in steps:
+            step = await remote.api("POST", f"{path}/{step['flow_id']}", data)
+        return step
+
+    assert (await ask("list"))["manage"] is False
+    assert await ask("open", code="123456") == "manage_off"
+    assert await ask("remove", entities=["sensor.indoor"]) == "manage_off"
+    assert await main.state("sensor.rsm_cabin_indoor") == "8.4"
+    print("ok  no changes from the main site until the remote site allows it")
+
+    # An authenticator app in Home Assistant's own register, under Profile > Security.
+    async with remote.http.ws_connect(f"{remote.url}/api/websocket") as ws:
+        await ws.receive_json()
+        await ws.send_json({"type": "auth", "access_token": remote.token})
+        await ws.receive_json()
+        await ws.send_json({"id": 1, "type": "auth/setup_mfa", "mfa_module_id": "totp"})
+        step = (await ws.receive_json())["result"]
+        secret = step["description_placeholders"]["code"]
+        await ws.send_json(
+            {
+                "id": 2,
+                "type": "auth/setup_mfa",
+                "flow_id": step["flow_id"],
+                "user_input": {"code": totp(secret)},
+            }
+        )
+        assert (await ws.receive_json())["result"]["type"] == "create_entry"
+
+    step = await options({"next_step_id": "approver"})
+    user = step["data_schema"][0]["selector"]["select"]["options"][1]["value"]
+    wrong = {"approver": user, "code": "000000"}
+    step = await options({"next_step_id": "approver"}, wrong)
+    assert step["errors"] == {"code": "wrong_app_code"}, step
+    code = await next_code(secret)
+    step = await options({"next_step_id": "approver"}, {"approver": user, "code": code})
+    assert step["type"] == "create_entry", step
+    for _ in range(20):
+        if (await ask("list"))["manage"]:
+            break
+        await asyncio.sleep(0.2)
+    assert (await ask("list"))["manage"] is True
+    print("ok  turned on at the remote site with Home Assistant's own authenticator")
+
+    before = await main.state("sensor.rsm_cabin_disconnects")
+    assert await ask("open", code=code) == "wrong_code"  # already used
+    assert await ask("open", code="12345") == "wrong_code"
+    change = {
+        "share": ["sensor.indoor", "sensor.private"],
+        "control": ["switch.heater"],
+    }
+    assert await ask("save", **change) == "expired"
+    assert await main.state("sensor.rsm_cabin_private") == "missing"
+    print("ok  wrong and used codes refused, and nothing is saved without a code")
+
+    items = (await ask("open", code=await next_code(secret)))["items"]
+    found = {item["id"]: item for item in items}
+    assert found["light.porch"]["level"] == "control"
+    assert found["sensor.private"] == {
+        "id": "sensor.private", "name": "Not shared", "area": "", "level": "",
+    }  # fmt: skip
+    assert "secret-value" not in json.dumps(items)
+    assert not [i for i in found if "rsm_" in i or i.startswith("input_")]
+    bad = {"share": ["input_boolean.pump"], "control": []}
+    assert await ask("save", **bad) == "not_allowed"
+    assert await ask("save", **change) is None
+    await main.wait_state("sensor.rsm_cabin_private", "secret-value", 5)
+    await main.wait_state("switch.rsm_cabin_heater", "off", 5)
+    await main.wait_state("light.rsm_cabin_porch", "missing", 5)
+    assert await ask("save", share=[], control=[]) == "expired"
+    assert (
+        await call(main, "switch/turn_on", entity_id="switch.rsm_cabin_heater") == 200
+    )
+    await main.wait_state("switch.rsm_cabin_heater", "on", 5)
+    assert await main.state("sensor.rsm_cabin_disconnects") == before
+    notes = json.dumps(await remote.ws_command("persistent_notification/get"))
+    assert "Not shared (sensor.private): shown" in notes and "wrong code" in notes
+    print("ok  one code gives one change, without losing the connection")
+
+    assert await ask("remove", entities=["sensor.private"]) is None
+    await main.wait_state("sensor.rsm_cabin_private", "missing", 5)
+    print("ok  removed from the main site without a code")
+
+    # At the remote site itself, for the checks that follow.
+    async def local(command: str, **data):
+        return await remote.ws_command(
+            f"site_link/sharing/{command}", entry_id=here, **data
+        )
+
+    assert (await local("open"))["items"]
+    assert await local("save", share=["sensor.indoor"], control=["light.porch"]) is None
+    await main.wait_state("light.rsm_cabin_porch", "on", 5)
+    print("ok  changed at the remote site without a code")
 
 
 async def check_reconnect(main: Server, remote: Server, online: str) -> None:
@@ -412,6 +545,7 @@ async def scenario(main: Server, remote: Server) -> None:
     print("ok  heartbeat measured")
 
     await check_sharing(main, remote)
+    await check_manage(main, remote)
     await check_reconnect(main, remote, online)
 
     await remote.stop(kill=True)

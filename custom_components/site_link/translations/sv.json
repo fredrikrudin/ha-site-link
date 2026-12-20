@@ -58,6 +58,14 @@
         "data_description": {
           "control": "De visas också. Allt annat kan bara läsas."
         }
+      },
+      "approver": {
+        "title": "Ändra detta senare från ”{name}”?",
+        "description": "Användbart om platsen ligger långt bort. Då kan du lägga till och ta bort det som delas från {name}. För att lägga till krävs en kod från din autentiseringsapp, och koden kontrolleras här.\n\nDet är appen som en användare i **den här** Home Assistant har slagit på under Profil > Säkerhet > Multifaktorautentisering. Finns ingen att välja? Slå på det där först och kom sedan tillbaka under Konfigurera.\n\nAtt ta bort kräver ingen kod. Lås, larmpaneler och kameror kan inte delas.",
+        "data": {
+          "approver": "Vems kod som godtas",
+          "code": "Kod från appen, för att testa den nu"
+        }
       }
     },
     "progress": {
@@ -68,7 +76,10 @@
       "cannot_connect": "Huvudplatsen kunde inte nås. Kontrollera adressen och att parkopplingen är öppen där.",
       "wrong_code": "Ingen väntande plats har den koden.",
       "same_site": "Det är adressen till den här Home Assistant. Ange adressen till den andra.",
-      "not_the_same_site": "Din huvudplats svarade inte på den här adressen."
+      "not_the_same_site": "Din huvudplats svarade inte på den här adressen.",
+      "locked": "För många felaktiga koder. Försök igen senare.",
+      "manage_off": "Användaren har ingen autentiseringsapp påslagen.",
+      "wrong_app_code": "Koden stämmer inte eller är redan använd. Vänta på nästa. Om det fortsätter, kontrollera klockan i den här Home Assistant."
     },
     "abort": {
       "no_url": "Den här Home Assistant har ingen adress som går att nå. Slå på fjärråtkomst eller ange en adress under Inställningar > System > Nätverk.",
@@ -142,14 +153,10 @@
   "options": {
     "step": {
       "init": {
-        "title": "Vad ska ”{name}” se?",
-        "description": "Inget delas förrän du väljer det. Rörelse och närvaro kan avslöja när ingen är här.\n\nBara lampor, strömbrytare och uttag som du godkänner för styrning kan slås på eller av från {name}. Kontrollera vad en strömbrytare verkligen styr innan du godkänner den.",
-        "data": {
-          "share": "Visa på huvudplatsen",
-          "control": "Godkänn för styrning från huvudplatsen"
-        },
-        "data_description": {
-          "control": "De visas också. Allt annat kan bara läsas."
+        "title": "Ändra inställningar",
+        "menu_options": {
+          "share": "Vad ”{name}” kan se och styra",
+          "approver": "Ändringar från ”{name}”, med kod"
         }
       },
       "site": {
@@ -161,7 +168,31 @@
         "data_description": {
           "icon": "Visas på korten och statussidan."
         }
+      },
+      "share": {
+        "title": "Vad ska ”{name}” se?",
+        "description": "Inget delas förrän du väljer det. Rörelse och närvaro kan avslöja när ingen är här.\n\nBara lampor, strömbrytare och uttag som du godkänner för styrning kan slås på eller av från {name}. Kontrollera vad en strömbrytare verkligen styr innan du godkänner den.",
+        "data": {
+          "share": "Visa på huvudplatsen",
+          "control": "Godkänn för styrning från huvudplatsen"
+        },
+        "data_description": {
+          "control": "De visas också. Allt annat kan bara läsas."
+        }
+      },
+      "approver": {
+        "title": "Ändra detta senare från ”{name}”?",
+        "description": "Användbart om platsen ligger långt bort. Då kan du lägga till och ta bort det som delas från {name}. För att lägga till krävs en kod från din autentiseringsapp, och koden kontrolleras här.\n\nDet är appen som en användare i **den här** Home Assistant har slagit på under Profil > Säkerhet > Multifaktorautentisering. Finns ingen att välja? Slå på det där först och kom sedan tillbaka under Konfigurera.\n\nAtt ta bort kräver ingen kod. Lås, larmpaneler och kameror kan inte delas.",
+        "data": {
+          "approver": "Vems kod som godtas",
+          "code": "Kod från appen, för att testa den nu"
+        }
       }
+    },
+    "error": {
+      "locked": "För många felaktiga koder. Försök igen senare.",
+      "manage_off": "Användaren har ingen autentiseringsapp påslagen.",
+      "wrong_app_code": "Koden stämmer inte eller är redan använd. Vänta på nästa. Om det fortsätter, kontrollera klockan i den här Home Assistant."
     }
   },
   "exceptions": {
@@ -216,6 +247,13 @@
           "name": "Timmar",
           "description": "Hur länge den ska vänta."
         }
+      }
+    }
+  },
+  "selector": {
+    "approver": {
+      "options": {
+        "off": "Ingen: ändra bara på den här platsen"
       }
     }
   }

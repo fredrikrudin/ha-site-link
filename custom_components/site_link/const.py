@@ -16,6 +16,7 @@ CONF_ROLE = "role"
 CONF_PEER_KEY = "peer_key"
 CONF_SHARE = "share"
 CONF_CONTROL = "control"
+CONF_APPROVER = "approver"
 ROLE_MAIN = "main"
 ROLE_REMOTE = "remote"
 
@@ -50,3 +51,8 @@ SNAPSHOT_CHUNK = 25
 MAX_COMMANDS = 10  # running at once
 COMMAND_TIMEOUT = 10
 COMMAND_MAX_AGE = 15
+
+MANAGE_WINDOW = 600  # seconds to choose after entering a code
+MANAGE_TIMEOUT = 20
+MAX_CATALOG = 5000
+CATALOG_CHUNK = 75

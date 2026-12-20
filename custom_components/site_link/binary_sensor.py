@@ -12,7 +12,7 @@ from homeassistant.const import ATTR_CONFIG_ENTRY_ID, CONF_ICON, MATCH_ALL
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import CONF_CONTROL, CONF_ROLE, CONF_SHARE, DEFAULT_ICON, ROLE_REMOTE
+from .const import CONF_CONTROL, CONF_ROLE, CONF_SHARE, DEFAULT_ICON
 from .entity import LinkEntity
 from .hub import Site
 from .mirror import MirrorEntity
@@ -59,18 +59,26 @@ class OnlineSensor(LinkEntity, BinarySensorEntity):
         super().__init__(platform, entry, description)
         role = entry.data[CONF_ROLE]
         self._info = {CONF_ROLE: role, ATTR_CONFIG_ENTRY_ID: entry.entry_id}
-        if role == ROLE_REMOTE:
-            for key in (CONF_SHARE, CONF_CONTROL):
-                self._info[key] = entry.options.get(key, [])
-        else:
-            # The cards use this icon too, also if it is changed on the entity.
-            self._attr_icon = entry.options.get(CONF_ICON, DEFAULT_ICON)
+        self._entry = entry
+
+    @property
+    def icon(self) -> str | None:
+        """Return the icon of the site, which the cards use too."""
+        if isinstance(self.link, Site):
+            return self._entry.options.get(CONF_ICON, DEFAULT_ICON)
+        return None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return what the cards and the status page need to know."""
+        if isinstance(self.link, Site):
+            extra: dict[str, Any] = {"manage": self.link.can_manage}
+        else:
+            options = self._entry.options
+            extra = {key: options.get(key, []) for key in (CONF_SHARE, CONF_CONTROL)}
         return {
             **self._info,
+            **extra,
             "status": self.link.status,
             "next_attempt": self.link.next_attempt,
         }

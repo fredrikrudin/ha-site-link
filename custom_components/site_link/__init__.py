@@ -23,6 +23,7 @@ from .frontend import async_register_frontend, async_remove_frontend
 from .hub import Site, async_get_hub
 from .services import async_register_services
 from .state import LinkState
+from .websocket import async_register_commands
 
 type SiteLinkConfigEntry = ConfigEntry[LinkState]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -31,6 +32,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Set up what does not depend on a paired site."""
     async_register_services(hass)
+    async_register_commands(hass)
     return True
 
 
@@ -67,8 +69,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: SiteLinkConfigEntry) -> 
 async def _async_options_changed(
     hass: HomeAssistant, entry: SiteLinkConfigEntry
 ) -> None:
-    """Reconnect, so that new sharing rules apply at once."""
-    await hass.config_entries.async_reload(entry.entry_id)
+    """Apply new choices at once."""
+    entry.runtime_data.options_changed()
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: SiteLinkConfigEntry) -> bool:

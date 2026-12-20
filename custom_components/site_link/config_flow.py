@@ -26,6 +26,10 @@ from homeassistant.helpers.selector import (
     QrCodeSelector,
     QrCodeSelectorConfig,
     QrErrorCorrectionLevel,
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
 )
 from homeassistant.util import dt as dt_util
 
@@ -39,6 +43,7 @@ from .client import (
     say_hello,
 )
 from .const import (
+    CONF_APPROVER,
     CONF_CONTROL,
     CONF_PEER_KEY,
     CONF_ROLE,
@@ -55,7 +60,10 @@ from .const import (
     SHARE_DOMAINS,
 )
 from .hub import Hub, PairingWindow, PairSession, async_get_hub, clean_name
+from .mfa import async_approvers
 from .share import clean_options
+
+OFF = "off"
 
 
 def share_schema(hass: HomeAssistant, options: Mapping[str, Any]) -> vol.Schema:
@@ -107,24 +115,82 @@ class SiteOptionsFlow(OptionsFlow):
         )
 
 
+async def approver_form(
+    hass: HomeAssistant, current: str | None, user_input: dict[str, Any] | None
+) -> tuple[str | None, vol.Schema, dict[str, str]]:
+    """Check who may approve changes from the main site.
+
+    Returns the chosen user, and the form with any errors.
+    """
+    approvers = await async_approvers(hass)
+    errors: dict[str, str] = {}
+    chosen = (user_input or {}).get(CONF_APPROVER) or current or OFF
+    if chosen not in approvers:
+        chosen = OFF
+    if user_input is not None and chosen != OFF and chosen != current:
+        # Shows that the app and this site's clock agree, while someone is here.
+        checker = (await async_get_hub(hass)).checker
+        if error := await checker.async_check(chosen, user_input.get(CONF_CODE, "")):
+            errors[CONF_CODE] = "wrong_app_code" if error == "wrong_code" else error
+    options = [SelectOptionDict(value=OFF, label=OFF)] + [
+        SelectOptionDict(value=user_id, label=name)
+        for user_id, name in approvers.items()
+    ]
+    schema: dict[Any, Any] = {
+        vol.Required(CONF_APPROVER, default=chosen): SelectSelector(
+            SelectSelectorConfig(
+                options=options,
+                mode=SelectSelectorMode.LIST,
+                translation_key=CONF_APPROVER,
+            )
+        )
+    }
+    if approvers:
+        schema[vol.Optional(CONF_CODE)] = str
+    return None if chosen == OFF else chosen, vol.Schema(schema), errors
+
+
 class ShareOptionsFlow(OptionsFlow):
-    """Change what this remote site shares."""
+    """Change what this remote site shares, and who may approve changes."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Show the form."""
+        """Choose what to change."""
+        return self.async_show_menu(step_id="init", menu_options=["share", "approver"])
+
+    async def async_step_share(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change what is shared."""
+        options = self.config_entry.options
         if user_input is not None:
-            return self.async_create_entry(
-                data=clean_options(
-                    self.hass,
-                    user_input.get(CONF_SHARE, []),
-                    user_input.get(CONF_CONTROL, []),
-                )
+            chosen = clean_options(
+                self.hass,
+                user_input.get(CONF_SHARE, []),
+                user_input.get(CONF_CONTROL, []),
             )
+            return self.async_create_entry(data={**options, **chosen})
         return self.async_show_form(
-            step_id="init",
-            data_schema=share_schema(self.hass, self.config_entry.options),
+            step_id="share",
+            data_schema=share_schema(self.hass, options),
+            description_placeholders={"name": self.config_entry.title},
+        )
+
+    async def async_step_approver(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change who may approve changes from the main site."""
+        options = self.config_entry.options
+        chosen, schema, errors = await approver_form(
+            self.hass, options.get(CONF_APPROVER), user_input
+        )
+        if user_input is not None and not errors:
+            return self.async_create_entry(data={**options, CONF_APPROVER: chosen})
+        return self.async_show_form(
+            step_id="approver",
+            data_schema=schema,
+            errors=errors,
             description_placeholders={"name": self.config_entry.title},
         )
 
@@ -147,6 +213,7 @@ class SiteLinkConfigFlow(ConfigFlow, domain=DOMAIN):
     _main_key = ""
     _error: str | None = None
     _unsaved: dict[str, Any] | None = None
+    _options: dict[str, Any]
 
     @staticmethod
     @callback
@@ -370,17 +437,31 @@ class SiteLinkConfigFlow(ConfigFlow, domain=DOMAIN):
                 step_id="share",
                 data_schema=share_schema(self.hass, {}),
                 description_placeholders={"name": self._main_name},
+                last_step=False,
+            )
+        self._options = clean_options(
+            self.hass, user_input.get(CONF_SHARE, []), user_input.get(CONF_CONTROL, [])
+        )
+        return await self.async_step_approver()
+
+    async def async_step_approver(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Choose if this can be changed from the main site later."""
+        chosen, schema, errors = await approver_form(self.hass, None, user_input)
+        if user_input is None or errors:
+            return self.async_show_form(
+                step_id="approver",
+                data_schema=schema,
+                errors=errors,
+                description_placeholders={"name": self._main_name},
             )
         assert self._unsaved
         data, self._unsaved = self._unsaved, None
         return self.async_create_entry(
             title=self._main_name,
             data=data,
-            options=clean_options(
-                self.hass,
-                user_input.get(CONF_SHARE, []),
-                user_input.get(CONF_CONTROL, []),
-            ),
+            options={**self._options, CONF_APPROVER: chosen},
         )
 
     async def async_step_reconfigure(

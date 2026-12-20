@@ -13,6 +13,20 @@ const TEXT = {
     waitRemote: "Only the remote site can make the connection. It keeps trying by itself.",
     uptime: "{p}% online in the last 24 hours", uptimeSince: "{p}% online since {t}", now: "just now",
     status: "Connection", next_attempt: "Next attempt",
+    edit: "Change what is shared", whatShows: "What {s} shows here", whatSees: "What {s} can see and control",
+    remove: "Remove", removeAsk: "Remove {e}? To get it back you need a code.", noneShown: "Nothing is shared yet.",
+    addTitle: "Add or change", codeLabel: "Code from your authenticator app", open: "Continue",
+    codeHelp: "{s} checks the code. It is valid for one change, within 10 minutes.",
+    manageOff: "To make changes from here, turn it on at {s}: Settings > Devices & services > Remote Site Monitor > Configure. Until then, changes are made there.",
+    editOffline: "{s} is offline. Changes can be made when it is back.",
+    search: "Search by name, room or ID", only: "Only chosen", hidden: "Hidden", show: "Show", controlLevel: "Show and control",
+    levelFor: "Access to {e}", more: "{n} more. Search to find them.", noMatch: "Nothing matches.",
+    save: "Save ({n})", noChanges: "No changes", close: "Close", saved: "Saved. {s} now shares what you chose.",
+    controlWarn: "Check what a switch really controls before you allow it. Nobody may be there to switch it back.",
+    e_wrong_code: "That code is not right, or was already used. Wait for the next one.", e_locked: "Too many wrong codes. Try again later.",
+    e_manage_off: "Changes from here are not turned on at that site.", e_expired: "More than 10 minutes have passed. Enter a new code.",
+    e_offline: "The site is offline. Nothing was changed.", e_no_answer: "No answer. Close this and check what is shared before you try again.",
+    e_too_many: "At most 200 can be shared.", e_not_allowed: "The site refused the change. Open the list again.", e_other: "That didn't work. Nothing was changed.",
     cancel: "Cancel", turnOn: "Turn on", turnOff: "Turn off",
     brightness: "Brightness of {e}", details: "Connection details",
     connected_since: "Connected since", disconnects: "Disconnects since start",
@@ -37,6 +51,20 @@ const TEXT = {
     waitRemote: "Bara fjärrplatsen kan upprätta anslutningen. Den fortsätter att försöka själv.",
     uptime: "{p} % online senaste dygnet", uptimeSince: "{p} % online sedan {t}", now: "nyss",
     status: "Anslutning", next_attempt: "Nästa försök",
+    edit: "Ändra vad som delas", whatShows: "Vad {s} visar här", whatSees: "Vad {s} kan se och styra",
+    remove: "Ta bort", removeAsk: "Ta bort {e}? För att få tillbaka den krävs en kod.", noneShown: "Inget delas ännu.",
+    addTitle: "Lägg till eller ändra", codeLabel: "Kod från din autentiseringsapp", open: "Fortsätt",
+    codeHelp: "{s} kontrollerar koden. Den gäller för en ändring inom 10 minuter.",
+    manageOff: "För att göra ändringar härifrån, slå på det på {s}: Inställningar > Enheter och tjänster > Remote Site Monitor > Konfigurera. Tills dess görs ändringar där.",
+    editOffline: "{s} är offline. Ändringar kan göras när den är tillbaka.",
+    search: "Sök på namn, rum eller ID", only: "Bara valda", hidden: "Dold", show: "Visa", controlLevel: "Visa och styra",
+    levelFor: "Åtkomst till {e}", more: "{n} till. Sök för att hitta dem.", noMatch: "Inget matchar.",
+    save: "Spara ({n})", noChanges: "Inga ändringar", close: "Stäng", saved: "Sparat. {s} delar nu det du valde.",
+    controlWarn: "Kontrollera vad en strömbrytare verkligen styr innan du tillåter den. Det kanske inte finns någon där som kan slå tillbaka den.",
+    e_wrong_code: "Koden stämmer inte eller är redan använd. Vänta på nästa.", e_locked: "För många felaktiga koder. Försök igen senare.",
+    e_manage_off: "Ändringar härifrån är inte påslagna på den platsen.", e_expired: "Mer än 10 minuter har gått. Ange en ny kod.",
+    e_offline: "Platsen är offline. Inget ändrades.", e_no_answer: "Inget svar. Stäng och kontrollera vad som delas innan du försöker igen.",
+    e_too_many: "Högst 200 kan delas.", e_not_allowed: "Platsen avvisade ändringen. Öppna listan igen.", e_other: "Det fungerade inte. Inget ändrades.",
     cancel: "Avbryt", turnOn: "Slå på", turnOff: "Stäng av",
     brightness: "Ljusstyrka för {e}", details: "Anslutningsdetaljer",
     connected_since: "Ansluten sedan", disconnects: "Avbrott sedan start",
@@ -125,6 +153,118 @@ const timeline = (hass, entityId) => {
     .catch(() => {});
   return box;
 };
+
+// Choose what a remote site shares. On the main site this starts with what is
+// shared now, and a code from the authenticator app opens the complete list.
+class ShareEditor {
+  constructor(hass, parent, { entryId, site, main }) {
+    Object.assign(this, { hass, entryId, site, main });
+    this.error = h("p", { class: "error", role: "alert" });
+    this.body = h("div", { class: "body" });
+    this.dialog = h("dialog", { "aria-label": this.title(), onclose: () => this.dialog.remove() },
+      h("div", { class: "top" }, h("h2", {}, this.title()), h("button", { class: "act", onclick: () => this.dialog.close() }, this.t("close"))),
+      this.error, this.body);
+    parent.append(this.dialog);
+    this.dialog.showModal();
+    if (main) this.overview();
+    else this.call("open").then((r) => r && this.list(r.items));
+  }
+  t(key, values) { return t(this.hass, key, { s: this.site, ...values }); }
+  title() { return this.t(this.main ? "whatShows" : "whatSees"); }
+  async call(command, data = {}) {
+    this.error.textContent = "";
+    this.body.inert = true;
+    try {
+      return (await this.hass.callWS({ type: `site_link/sharing/${command}`, entry_id: this.entryId, ...data })) ?? true;
+    } catch (err) {
+      const text = this.t(`e_${err.code}`);
+      this.error.textContent = text.startsWith("e_") ? this.t("e_other") : text;
+      return null;
+    } finally {
+      this.body.inert = false;
+    }
+  }
+  async overview() {
+    const now = await this.call("list");
+    if (!now) return;
+    const editable = now.manage && now.online;
+    const rows = now.items.sort((a, b) => a.name.localeCompare(b.name)).map((item) => {
+      const row = h("li");
+      const normal = () => row.replaceChildren(
+        h("span", { class: "what" }, item.name, h("small", {}, this.t(item.level === "control" ? "controlLevel" : "show"))),
+        editable ? h("button", { class: "act", "aria-label": `${this.t("remove")} ${item.name}`, onclick: ask }, this.t("remove")) : "");
+      const ask = () => {
+        const yes = h("button", { class: "act first", onclick: async () => {
+          if (await this.call("remove", { entities: [item.id] })) row.remove();
+        } }, this.t("remove"));
+        row.replaceChildren(h("span", { class: "what" }, this.t("removeAsk", { e: item.name })), h("button", { class: "act", onclick: normal }, this.t("cancel")), yes);
+        yes.focus();
+      };
+      normal();
+      return row;
+    });
+    const code = h("input", { id: "rsm-code", inputmode: "numeric", autocomplete: "one-time-code", maxlength: 7, required: true, pattern: "[0-9]{3} ?[0-9]{3}" });
+    const form = h("form", { onsubmit: async (event) => {
+      event.preventDefault();
+      const result = await this.call("open", { code: code.value });
+      if (result) this.list(result.items);
+      else { code.value = ""; code.focus(); }
+    } }, h("h3", {}, this.t("addTitle")), h("label", { for: "rsm-code" }, this.t("codeLabel")),
+      h("div", { class: "line" }, code, h("button", { class: "act first", type: "submit" }, this.t("open"))), h("p", { class: "help" }, this.t("codeHelp")));
+    this.body.replaceChildren(
+      rows.length ? h("ul", {}, rows) : h("p", { class: "help" }, this.t("noneShown")),
+      editable ? form : h("p", { class: "help" }, this.t(now.online ? "manageOff" : "editOffline")));
+  }
+  list(items) {
+    const before = new Map(items.map((i) => [i.id, i.level]));
+    const search = h("input", { type: "search", "aria-label": this.t("search"), placeholder: this.t("search"), oninput: () => draw() });
+    const only = h("input", { type: "checkbox", onchange: () => draw() });
+    const rows = h("ul", { class: "choices" });
+    const changes = () => items.filter((i) => i.level !== before.get(i.id));
+    const save = h("button", { class: "act first", onclick: async () => {
+      const pick = (levels) => items.filter((i) => levels.includes(i.level)).map((i) => i.id);
+      if (!(await this.call("save", { share: pick(["show", "control"]), control: pick(["control"]) }))) return;
+      const done = h("button", { class: "act first", onclick: () => this.dialog.close() }, this.t("close"));
+      this.body.replaceChildren(h("p", { role: "status" }, this.t("saved")), done);
+      done.focus();
+    } });
+    const count = () => {
+      const n = changes().length;
+      save.disabled = !n;
+      save.textContent = this.t(n ? "save" : "noChanges", { n });
+    };
+    const draw = () => {
+      const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+      const found = items.filter((i) => (!only.checked || i.level) && words.every((w) => `${i.name} ${i.area} ${i.id}`.toLowerCase().includes(w)));
+      rows.replaceChildren(...found.slice(0, 100).map((item) => {
+        const levels = [["", "hidden"], ["show", "show"], ...(/^(light|switch)\./.test(item.id) ? [["control", "controlLevel"]] : [])];
+        const select = h("select", { "aria-label": this.t("levelFor", { e: item.name }), onchange: () => { item.level = select.value; count(); } },
+          levels.map(([value, key]) => h("option", { value, selected: value === item.level }, this.t(key))));
+        return h("li", {}, h("span", { class: "what" }, item.name, h("small", {}, [item.area, item.id].filter(Boolean).join(" · "))), select);
+      }), ...(found.length > 100 ? [h("li", { class: "help" }, this.t("more", { n: found.length - 100 }))] : []),
+      ...(found.length ? [] : [h("li", { class: "help" }, this.t("noMatch"))]));
+    };
+    draw();
+    count();
+    this.body.replaceChildren(h("div", { class: "line" }, search, h("label", { class: "check" }, only, this.t("only"))), rows,
+      h("p", { class: "help" }, this.t("controlWarn")), h("div", { class: "line end" }, save));
+    search.focus();
+  }
+}
+
+const EDITOR_STYLE = `
+  dialog { width: min(640px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); box-sizing: border-box; padding: 0; border: 0; border-radius: 16px; overflow: auto;
+    background: var(--card-background-color, #fff); color: var(--primary-text-color, #222); font-size: 15px; }
+  dialog::backdrop { background: rgba(0, 0, 0, .5); } dialog .top { display: flex; align-items: center; gap: 12px; padding: 16px 20px 8px; } dialog h2 { flex: 1; margin: 0; font-size: 20px; font-weight: 500; }
+  dialog .body { padding: 0 20px 20px; } dialog .error { margin: 0 20px; color: var(--error-color, #c62828); } dialog .error:not(:empty) { margin-bottom: 12px; }
+  dialog ul { padding: 0; margin: 0 0 12px; } dialog li { min-height: 52px; border-bottom: 1px solid var(--divider-color, #e0e0e0); } dialog li.help { border: 0; }
+  dialog .what { flex: 1; min-width: 0; overflow-wrap: anywhere; } dialog small { display: block; font-size: 12px; color: var(--secondary-text-color, #666); }
+  dialog h3 { margin: 16px 0 8px; font-size: 16px; color: inherit; } dialog label { font-size: 14px; } dialog .help { font-size: 14px; color: var(--secondary-text-color, #666); }
+  dialog .line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0; } dialog .end { justify-content: flex-end; position: sticky; bottom: 0; margin: 0 -20px -20px; padding: 12px 20px; background: var(--card-background-color, #fff); border-top: 1px solid var(--divider-color, #e0e0e0); }
+  dialog .line input:not([type="checkbox"]) { flex: 1 1 180px; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 0 14px; border: 1px solid var(--secondary-text-color, #777); border-radius: 10px; background: transparent; color: inherit; font: inherit; }
+  #rsm-code { font-size: 20px !important; letter-spacing: .12em; } dialog .check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; } dialog .check input { width: 20px; height: 20px; accent-color: var(--primary-color); }
+  dialog select { min-height: 44px; max-width: 45%; padding: 0 10px; border: 1px solid var(--divider-color, #ccc); border-radius: 10px; background: transparent; color: inherit; font: inherit; } dialog button:disabled { opacity: .5; cursor: default; }
+`;
 
 const moreInfo = (el, entityId) =>
   el.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId }, bubbles: true, composed: true }));
@@ -302,6 +442,7 @@ class RsmSiteCard extends RsmCard {
       site.readings.length > 0 && h("div", { class: "grid" }, site.readings.map((item) => this.tile(item))),
       site.controls.length > 0 && [h("h3", {}, t(hass, "control")), h("div", { class: "rows" }, site.controls.map((item) => this.control(item, site)))],
       this._config.details && site.online.attributes.status === "offline" && h("div", { class: "note" }, t(hass, "waitRemote")),
+      this.edit && h("div", { class: "actions" }, h("button", { class: "act", "data-key": "edit", onclick: () => this.edit() }, t(hass, "edit"))),
       this._config.details && timeline(hass, site.online.entity_id),
       this._config.details && h("dl", { class: "facts" }, site.details.filter((item) => item.state.state !== "unknown").flatMap((item) => [
         h("dt", {}, t(hass, DETAILS[detailKey(item)] || item.name)), h("dd", {}, this.text(item))])));
@@ -390,7 +531,7 @@ class RsmPanel extends HTMLElement {
     this._menu = h("ha-menu-button");
     this._title = h("h1", {}, "Remote Site Monitor");
     this._cards = new Map();
-    this.shadowRoot.append(h("style", {}, `${STYLE}
+    this.shadowRoot.append(h("style", {}, `${STYLE}${EDITOR_STYLE}
       :host { min-height: 100vh; background: var(--primary-background-color); color: var(--primary-text-color); }
       header { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 0 16px; background: var(--app-header-background-color, var(--primary-color)); color: var(--app-header-text-color, #fff); }
       h1 { margin: 0; font-size: 20px; font-weight: 400; } main { max-width: 1200px; margin: 0 auto; padding: 24px 16px 48px; }
@@ -421,6 +562,7 @@ class RsmPanel extends HTMLElement {
       if (this._cards.has(id)) continue;
       const card = document.createElement("rsm-site-card");
       card.setConfig({ entity: id, details: true });
+      card.edit = () => this._edit(id, true);
       this._cards.set(id, card);
     }
     const online = main.filter((id) => hass.states[id].state === "on").length;
@@ -431,6 +573,10 @@ class RsmPanel extends HTMLElement {
         h("button", { class: "act first", onclick: () => go("/config/integrations/dashboard/add?domain=site_link") }, t(hass, "add"))),
       ...(main.length ? [h("div", { class: "sites" }, main.map((id) => this._cards.get(id)))] : []),
       ...(remote.length ? [h("div", { class: "sites" }, remote.map((id) => this._remote(id)))] : []));
+  }
+  _edit(id, main) {
+    const { online, name } = readSite(this._hass, id);
+    new ShareEditor(this._hass, this.shadowRoot, { entryId: online.attributes.config_entry_id, site: name, main });
   }
   _remote(id) {
     const hass = this._hass;
@@ -452,7 +598,8 @@ class RsmPanel extends HTMLElement {
         h("span", { class: "who" }, h("div", { class: "name" }, site.online.state === "on" ? t(hass, "mainOf", { s: site.name }) : site.name),
           h("div", { class: "sub" }, status))),
       timeline(hass, id),
-      h("div", { class: "actions" }, h("button", { class: "act first", onclick: () => act("reconnect") }, t(hass, "reconnect")), hours),
+      h("div", { class: "actions" }, h("button", { class: "act first", onclick: () => act("reconnect") }, t(hass, "reconnect")), hours,
+        h("button", { class: "act", onclick: () => this._edit(id, false) }, t(hass, "edit"))),
       list(t(hass, "allowed", { s: site.name }), control),
       list(t(hass, "shared", { s: site.name }), share.filter((e) => !control.includes(e))));
   }

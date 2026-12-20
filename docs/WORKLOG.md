@@ -2,6 +2,30 @@
 
 What was done, why, and what is still unknown. Newest first.
 
+## 2026-12-20: 0.2.0
+
+**Added**
+- "Change what is shared" on the status page, at both sites: a searchable list with *Hidden*, *Show* and *Show and control*.
+- Changes from the main site, for sites that are far away. Adding needs a code from an authenticator app, removing does not. Off until it is allowed at the remote site.
+- A wizard step that asks about this while someone is still at the remote site.
+- A notification and an event at the remote site for every change made from the main site.
+
+**Changed**
+- A change of what is shared, or of the icon, no longer drops the connection.
+
+**Found and fixed**
+- If the connection broke in the middle of the first list, the next list could contain leftovers from it.
+
+**Decided**
+- No register of our own for codes. Home Assistant already has one per user (Profile > Security), and it works for the whole of Home Assistant. `mfa.py` only asks it, adds single use and a lock against guessing, and knows nothing about sites, so it can be reused.
+- The remote site checks the code. The main site only passes it on.
+- Removing needs no code, because it only takes access away.
+
+**Tested**
+- `tests/codes.py` is new: single use, only administrators, and the lock, also with a thousand guesses at once.
+- `tests/e2e.py`: 29 steps between two local servers, all passed.
+- The editor and the wizard in Home Assistant 2026.12.3, light, dark and at phone width.
+
 ## 2026-12-20: 0.1.1
 
 **Added**
@@ -37,5 +61,6 @@ What was done, why, and what is still unknown. Newest first.
 
 - [ ] Run through Nabu Casa for several days. Note disconnects, the source address and how fast an outage is noticed.
 - [ ] Test the wizard and the cards in the mobile apps.
+- [ ] Consider a code sent by the remote site to your phone, with a text saying exactly what changes. A hijacked main site could then not swap the change.
 - [ ] Decide if every single change should need approval at the remote site, or if approving each device once is enough.
 - [ ] Publish a GitHub release, so that HACS shows versions.

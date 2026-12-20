@@ -2,7 +2,7 @@
 
 Follow a remote Home Assistant (a cabin, a boat, a caravan) from your main one, and control the lights, switches and plugs you approve.
 
-> **0.1.1, a prototype.** Tested between two local Home Assistant 2026.12 servers, not yet through Nabu Casa. Don't rely on it for alarms, heating or frost protection.
+> **0.2.0, a prototype.** Tested between two local Home Assistant 2026.12 servers, not yet through Nabu Casa. Don't rely on it for alarms, heating or frost protection.
 
 Only the main site must be reachable, for example through Nabu Casa. The remote site connects out over port 443, so it needs no open ports, VPN or subscription.
 
@@ -27,9 +27,9 @@ Settings > Devices & services > Add integration > **Remote Site Monitor**. Start
 |---|---|---|
 | <img src="docs/wizard/4-remote-code.png" width="250" alt="Remote: shows a code"> | <img src="docs/wizard/5-main-code.png" width="250" alt="Main: enter the code"> | <img src="docs/wizard/6-main-approve.png" width="250" alt="Main: approve, choose an icon"> |
 
-| 7. Remote: choose what to share | 8. Remote: done | 9. Main: done |
+| 7. Remote: choose what to share | 8. Remote: allow changes later | 9 and 10. Done |
 |---|---|---|
-| <img src="docs/wizard/7-remote-share.png" width="250" alt="Remote: choose what to share"> | <img src="docs/wizard/8-remote-done.png" width="250" alt="Remote: done"> | <img src="docs/wizard/9-main-done.png" width="250" alt="Main: done"> |
+| <img src="docs/wizard/7-remote-share.png" width="250" alt="Remote: choose what to share"> | <img src="docs/wizard/8-remote-later.png" width="250" alt="Remote: allow changes later"> | <img src="docs/wizard/10-main-done.png" width="250" alt="Done"> |
 
 The pictures show a local test address. Yours will be your Nabu Casa address.
 
@@ -47,7 +47,25 @@ Everything from a remote site starts with `rsm_` and the name of the site, for e
 
 When the connection is lost, they become *unavailable*. An old value is never shown as if it were current.
 
-Change the choices on the remote site: Settings > Devices & services > Remote Site Monitor > Configure.
+## Change what is shared
+
+Open **Remote Site Monitor** in the sidebar and choose **Change what is shared**.
+
+| Where | Add, or allow control | Remove |
+|---|---|---|
+| At the remote site | No code | No code |
+| From the main site | A code from your authenticator app | No code |
+
+| What is shared now | Everything that can be shared |
+|---|---|
+| <img src="docs/editor-now.png" width="380" alt="List with remove buttons, and a field for the code"> | <img src="docs/editor-list.png" width="380" alt="Searchable list with hidden, show, or show and control"> |
+
+Changes from the main site are off until you allow them. **If the site is far away, do it before you leave:**
+
+1. On the remote site, as an administrator: Profile > Security > Multi-factor authentication > turn on the authenticator app.
+2. Settings > Devices & services > Remote Site Monitor > Configure > *Changes from the main site, with a code*. Choose the user and enter a code to test it.
+
+It uses Home Assistant's own authenticator register, so the same code also protects that user's login. The clock on the remote site must be right. Every change from the main site is shown as a notification there, and fires the event `site_link_sharing_changed`.
 
 ## Status page and cards
 
@@ -110,6 +128,8 @@ actions:
 - **Pairing** is possible only while the wizard is open, for at most 5 minutes. The code is entered on the main site, so nobody can guess it from the internet. Five wrong codes close the window.
 - **Every connection** is authenticated in both directions with keys exchanged while pairing (Noise protocol, inside TLS). A new address needs no new pairing, and another server at the old address is refused.
 - **The remote site decides.** It checks every command against its own approved list. Only on, off, brightness and color are possible, and commands older than 15 seconds are refused.
+- **Changes from the main site** are checked by the remote site against its own authenticator register. One code gives one change and works once. After five wrong codes there is a lock of 15 minutes, which doubles up to a day.
+- **Enter codes only on a main site you trust.** If it were hijacked, it could use the code you type for another change than the one you chose, or together with your password to log in to the remote site while the code is valid.
 - **Revoke** a site by deleting it on the main site. A remote site that was removed or copied shows up under Repairs.
 - **The first pairing** relies on TLS and on you checking the name shown. Plain `http://` is accepted only for local addresses, for testing.
 - **Backups contain the site's private key.** Encrypt them. If one leaks, delete `.storage/site_link.identity` while Home Assistant is stopped, and pair again.
@@ -121,7 +141,8 @@ With `homeassistant` and `noiseprotocol` installed:
 
 ```sh
 python tests/commands.py   # commands that must be refused
-python tests/e2e.py        # two real servers, about 3 minutes
+python tests/codes.py      # codes from an authenticator app
+python tests/e2e.py        # two real servers, about 5 minutes
 ```
 
 ## More

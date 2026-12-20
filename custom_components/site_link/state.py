@@ -77,6 +77,11 @@ class LinkState:
         self.next_attempt = next_attempt
         self.notify()
 
+    @callback
+    def options_changed(self) -> None:
+        """Apply changed options."""
+        self.notify()
+
     async def async_reconnect(self) -> None:
         """Drop the connection, if there is one, and make a new one."""
         raise NotImplementedError
