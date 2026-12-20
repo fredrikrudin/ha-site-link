@@ -279,6 +279,23 @@ async def check_sharing(main: Server, remote: Server) -> None:
     assert await remote.state("switch.heater") == "off"
     print("ok  approved light and plug are controlled from the main site")
 
+    online = "binary_sensor.rsm_cabin_online"
+    assert states[online]["attributes"]["icon"] == "mdi:cabin-a-frame"
+    entry = (await main.entries())[0]["entry_id"]
+    step = await main.api(
+        "POST", "config/config_entries/options/flow", {"handler": entry}
+    )
+    step = await main.api(
+        "POST", f"config/config_entries/options/flow/{step['flow_id']}",
+        {"icon": "mdi:sail-boat"},
+    )  # fmt: skip
+    assert step["type"] == "create_entry", step
+    await asyncio.sleep(1)
+    await main.wait_state(online, "on", 10)
+    states = {s["entity_id"]: s for s in await main.api("GET", "states")}
+    assert states[online]["attributes"]["icon"] == "mdi:sail-boat"
+    print("ok  cabin icon by default, and any other can be chosen")
+
     entry = (await remote.entries())[0]["entry_id"]
     step = await remote.api(
         "POST", "config/config_entries/options/flow", {"handler": entry}

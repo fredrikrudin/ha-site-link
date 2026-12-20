@@ -25,7 +25,13 @@
       },
       "approve": {
         "title": "Godkänn ”{name}”?",
-        "description": "Koden stämmer. **{name}** visar det som väljs på den platsen och får ingen åtkomst till den här Home Assistant.\n\nVad du kan styra härifrån godkänns också där. Du kan ta bort platsen när som helst."
+        "description": "Koden stämmer. **{name}** visar det som väljs på den platsen och får ingen åtkomst till den här Home Assistant.\n\nVad du kan styra härifrån godkänns också där. Du kan ta bort platsen när som helst.",
+        "data": {
+          "icon": "Ikon"
+        },
+        "data_description": {
+          "icon": "Visas på korten och statussidan."
+        }
       },
       "remote": {
         "title": "Anslut till din huvudplats",
@@ -144,6 +150,16 @@
         },
         "data_description": {
           "control": "De visas också. Allt annat kan bara läsas."
+        }
+      },
+      "site": {
+        "title": "”{name}” i den här Home Assistant",
+        "description": "Vad som delas och kan styras väljs på {name}.",
+        "data": {
+          "icon": "Ikon"
+        },
+        "data_description": {
+          "icon": "Visas på korten och statussidan."
         }
       }
     }

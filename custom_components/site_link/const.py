@@ -19,6 +19,8 @@ CONF_CONTROL = "control"
 ROLE_MAIN = "main"
 ROLE_REMOTE = "remote"
 
+DEFAULT_ICON = "mdi:cabin-a-frame"
+
 PROTOCOL_VERSION = 1
 PATH_PAIR = "/api/site_link/pair"
 PATH_CONNECT = "/api/site_link/connect"

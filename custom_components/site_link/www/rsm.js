@@ -21,7 +21,7 @@ const TEXT = {
     mainOf: "Connected to {s}", shared: "{s} may only see", allowed: "{s} may control",
     nothing: "Nothing", add: "Pair a site", manage: "Manage", alerts: "Alerts: {n}",
     noSites: "No sites are paired yet.",
-    f_entity: "Remote site", f_name: "Name", f_confirm: "Ask before turning something on or off",
+    f_entity: "Remote site", f_name: "Name", f_icon: "Icon (instead of the site's own)", f_confirm: "Ask before turning something on or off",
     f_details: "Show connection details", f_hide: "Hide these entities",
     d_full: "Status, sensors and approved controls of a remote site",
     d_mini: "A remote site on one line",
@@ -45,7 +45,7 @@ const TEXT = {
     mainOf: "Ansluten till {s}", shared: "{s} får bara se", allowed: "{s} får styra",
     nothing: "Inget", add: "Parkoppla en plats", manage: "Hantera", alerts: "Larm: {n}",
     noSites: "Inga platser är parkopplade ännu.",
-    f_entity: "Fjärrplats", f_name: "Namn", f_confirm: "Fråga innan något slås på eller av",
+    f_entity: "Fjärrplats", f_name: "Namn", f_icon: "Ikon (i stället för platsens egen)", f_confirm: "Fråga innan något slås på eller av",
     f_details: "Visa anslutningsdetaljer", f_hide: "Dölj de här entiteterna",
     d_full: "Status, sensorer och godkänd styrning för en fjärrplats",
     d_mini: "En fjärrplats på en rad",
@@ -224,6 +224,7 @@ class RsmCard extends HTMLElement {
       schema: [
         { name: "entity", required: true, selector: { entity: { include_entities: hass ? links(hass, "main") : undefined } } },
         { name: "name", selector: { text: {} } },
+        { name: "icon", selector: { icon: {} } },
         ...this.extraFields,
       ],
       computeLabel: (field) => t(hass, `f_${field.name}`),
@@ -263,7 +264,8 @@ class RsmCard extends HTMLElement {
   }
   header(site) {
     const hass = this._hass;
-    const [tone, icon, status] = describe(hass, site.online);
+    const [tone, , status] = describe(hass, site.online);
+    const icon = this._config.icon || site.online.attributes.icon || "mdi:cabin-a-frame";
     const name = this._config.name || site.name;
     return h("button", { class: `head ${tone}`, "data-key": "head", onclick: () => moreInfo(this, site.online.entity_id) },
       h("span", { class: "badge" }, h("ha-icon", { icon })),

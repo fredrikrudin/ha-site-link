@@ -8,11 +8,11 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntityDescription,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import ATTR_CONFIG_ENTRY_ID, MATCH_ALL
+from homeassistant.const import ATTR_CONFIG_ENTRY_ID, CONF_ICON, MATCH_ALL
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import CONF_CONTROL, CONF_ROLE, CONF_SHARE, ROLE_REMOTE
+from .const import CONF_CONTROL, CONF_ROLE, CONF_SHARE, DEFAULT_ICON, ROLE_REMOTE
 from .entity import LinkEntity
 from .hub import Site
 from .mirror import MirrorEntity
@@ -62,6 +62,9 @@ class OnlineSensor(LinkEntity, BinarySensorEntity):
         if role == ROLE_REMOTE:
             for key in (CONF_SHARE, CONF_CONTROL):
                 self._info[key] = entry.options.get(key, [])
+        else:
+            # The cards use this icon too, also if it is changed on the entity.
+            self._attr_icon = entry.options.get(CONF_ICON, DEFAULT_ICON)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:

@@ -2,7 +2,7 @@
 
 Follow a remote Home Assistant (a cabin, a boat, a caravan) from your main one, and control the lights, switches and plugs you approve.
 
-> **0.1, a prototype.** Tested between two local Home Assistant 2026.12 servers, not yet through Nabu Casa. Don't rely on it for alarms, heating or frost protection.
+> **0.1.1, a prototype.** Tested between two local Home Assistant 2026.12 servers, not yet through Nabu Casa. Don't rely on it for alarms, heating or frost protection.
 
 Only the main site must be reachable, for example through Nabu Casa. The remote site connects out over port 443, so it needs no open ports, VPN or subscription.
 
@@ -17,10 +17,21 @@ On **both** sites:
 
 ## Pair
 
-1. **Main site:** Settings > Devices & services > Add integration > Remote Site Monitor > *Main site*. It shows an address.
-2. **Remote site:** add the same integration > *Remote site*, and enter the address. It shows a code.
-3. **Main site:** enter the code and approve the site.
-4. **Remote site:** choose what to show, and what to approve for control.
+Settings > Devices & services > Add integration > **Remote Site Monitor**. Start on the main site, then do the same on the remote site.
+
+| 1. Both: choose the role | 2. Main: shows its address | 3. Remote: enter the address |
+|---|---|---|
+| <img src="docs/wizard/1-choose-role.png" width="250" alt="Both: choose the role"> | <img src="docs/wizard/2-main-address.png" width="250" alt="Main: shows its address"> | <img src="docs/wizard/3-remote-address.png" width="250" alt="Remote: enter the address"> |
+
+| 4. Remote: shows a code | 5. Main: enter the code | 6. Main: approve, choose an icon |
+|---|---|---|
+| <img src="docs/wizard/4-remote-code.png" width="250" alt="Remote: shows a code"> | <img src="docs/wizard/5-main-code.png" width="250" alt="Main: enter the code"> | <img src="docs/wizard/6-main-approve.png" width="250" alt="Main: approve, choose an icon"> |
+
+| 7. Remote: choose what to share | 8. Remote: done | 9. Main: done |
+|---|---|---|
+| <img src="docs/wizard/7-remote-share.png" width="250" alt="Remote: choose what to share"> | <img src="docs/wizard/8-remote-done.png" width="250" alt="Remote: done"> | <img src="docs/wizard/9-main-done.png" width="250" alt="Main: done"> |
+
+The pictures show a local test address. Yours will be your Nabu Casa address.
 
 Reload the browser once after pairing, so that it finds the cards.
 
@@ -40,11 +51,14 @@ Change the choices on the remote site: Settings > Devices & services > Remote Si
 
 ## Status page and cards
 
+![The full card and the mini card](docs/cards.png)
+
 **Remote Site Monitor** in the sidebar (administrators only) shows every site, the last 24 hours and connection details.
 
 ```yaml
 type: custom:rsm-site-card        # status, sensors and controls
 entity: binary_sensor.rsm_cabin_online
+icon: mdi:sail-boat               # instead of the icon chosen for the site
 confirm: true                     # ask before turning something on or off
 details: false                    # show connection details
 hide: []                          # entities to leave out
@@ -55,6 +69,8 @@ type: custom:rsm-site-mini-card   # one line
 entity: binary_sensor.rsm_cabin_online
 show: [sensor.rsm_cabin_indoor]
 ```
+
+Each site has an icon, a cabin by default. Change it on the main site: Settings > Devices & services > Remote Site Monitor > Configure.
 
 `confirm` is a question in the card. It is not a lock: other cards and automations can use the same entities without it.
 
@@ -107,3 +123,8 @@ With `homeassistant` and `noiseprotocol` installed:
 python tests/commands.py   # commands that must be refused
 python tests/e2e.py        # two real servers, about 3 minutes
 ```
+
+## More
+
+- [Work log](docs/WORKLOG.md): what was done, why, and what is left
+- [MIT license](LICENSE)

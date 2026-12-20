@@ -25,7 +25,13 @@
       },
       "approve": {
         "title": "Approve “{name}”?",
-        "description": "The code matches. **{name}** will show what is chosen on that site, and gets no access to this Home Assistant.\n\nWhat you can control from here is also approved there. You can remove the site at any time."
+        "description": "The code matches. **{name}** will show what is chosen on that site, and gets no access to this Home Assistant.\n\nWhat you can control from here is also approved there. You can remove the site at any time.",
+        "data": {
+          "icon": "Icon"
+        },
+        "data_description": {
+          "icon": "Shown on the cards and the status page."
+        }
       },
       "remote": {
         "title": "Connect to your main site",
@@ -144,6 +150,16 @@
         },
         "data_description": {
           "control": "These are also shown. Everything else can only be read."
+        }
+      },
+      "site": {
+        "title": "“{name}” on this Home Assistant",
+        "description": "What is shared and what can be controlled is chosen at {name}.",
+        "data": {
+          "icon": "Icon"
+        },
+        "data_description": {
+          "icon": "Shown on the cards and the status page."
         }
       }
     }

@@ -15,13 +15,14 @@ from homeassistant.config_entries import (
     ConfigFlowResult,
     OptionsFlow,
 )
-from homeassistant.const import CONF_CODE, CONF_NAME, CONF_URL
+from homeassistant.const import CONF_CODE, CONF_ICON, CONF_NAME, CONF_URL
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.selector import (
     EntitySelector,
     EntitySelectorConfig,
+    IconSelector,
     QrCodeSelector,
     QrCodeSelectorConfig,
     QrErrorCorrectionLevel,
@@ -43,6 +44,7 @@ from .const import (
     CONF_ROLE,
     CONF_SHARE,
     CONTROL_DOMAINS,
+    DEFAULT_ICON,
     DOMAIN,
     HANDSHAKE_TIMEOUT,
     NAME,
@@ -75,6 +77,34 @@ def share_schema(hass: HomeAssistant, options: Mapping[str, Any]) -> vol.Schema:
     return vol.Schema(
         {**field(CONF_SHARE, SHARE_DOMAINS), **field(CONF_CONTROL, CONTROL_DOMAINS)}
     )
+
+
+def icon_schema(options: Mapping[str, Any]) -> vol.Schema:
+    """Form for the icon of a remote site."""
+    icon = options.get(CONF_ICON, DEFAULT_ICON)
+    return vol.Schema({vol.Required(CONF_ICON, default=icon): IconSelector()})
+
+
+class SiteOptionsFlow(OptionsFlow):
+    """Change how the main site shows a remote site."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Start with the only step."""
+        return await self.async_step_site()
+
+    async def async_step_site(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show the form."""
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+        return self.async_show_form(
+            step_id="site",
+            data_schema=icon_schema(self.config_entry.options),
+            description_placeholders={"name": self.config_entry.title},
+        )
 
 
 class ShareOptionsFlow(OptionsFlow):
@@ -121,14 +151,10 @@ class SiteLinkConfigFlow(ConfigFlow, domain=DOMAIN):
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
-        """Return the form for what is shared."""
-        return ShareOptionsFlow()
-
-    @classmethod
-    @callback
-    def async_supports_options_flow(cls, config_entry: ConfigEntry) -> bool:
-        """Only the remote site decides what is shared."""
-        return config_entry.data[CONF_ROLE] == ROLE_REMOTE
+        """Return the settings. Only the remote site decides what is shared."""
+        if config_entry.data[CONF_ROLE] == ROLE_REMOTE:
+            return ShareOptionsFlow()
+        return SiteOptionsFlow()
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -209,7 +235,9 @@ class SiteLinkConfigFlow(ConfigFlow, domain=DOMAIN):
         name = self._session.name
         if user_input is None:
             return self.async_show_form(
-                step_id="approve", description_placeholders={"name": name}
+                step_id="approve",
+                data_schema=icon_schema({}),
+                description_placeholders={"name": name},
             )
         key = self._session.channel.peer_key
         paired = await self._hub.approve(self._session)
@@ -218,10 +246,13 @@ class SiteLinkConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="site_gone")
         self._notify(name)
         # A site that was removed and paired again keeps its entry and history.
-        await self.async_set_unique_id(f"{ROLE_MAIN}_{key}")
-        self._abort_if_unique_id_configured(error="paired_again")
+        if entry := await self.async_set_unique_id(f"{ROLE_MAIN}_{key}"):
+            self.hass.config_entries.async_update_entry(entry, options=user_input)
+            return self.async_abort(reason="paired_again")
         return self.async_create_entry(
-            title=name, data={CONF_ROLE: ROLE_MAIN, CONF_PEER_KEY: key}
+            title=name,
+            data={CONF_ROLE: ROLE_MAIN, CONF_PEER_KEY: key},
+            options=user_input,
         )
 
     # ---- Remote site ----
