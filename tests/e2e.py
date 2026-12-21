@@ -689,14 +689,17 @@ async def check_package(main: Server, remote: Server, online: str) -> None:
     assert identity["data"]["private_key"] not in package.decode()
     print("ok  pairing file made with a code, and without secrets that work alone")
 
-    step = await use(package, "000000")
-    assert step["errors"] == {"code": "package_wrong_code"}, step
+    first = await use(package, "000000")
+    assert first["errors"] == {"code": "package_wrong_code"}, first
+    assert [f["name"] for f in first["data_schema"]] == ["name", "code"], first
     step = await use(b"not a package", "000000")
     assert step["errors"] == {"file": "not_a_package"}, step
     forged = json.dumps({**content, "key": "ab" * 32}).encode()
     step = await use(forged, await next_code(secret))
     assert step["errors"] == {"base": "package_other_site"}, step
-    step = await use(package, await next_code(secret))
+    # The file is kept after a wrong code, so only a new code is needed.
+    data = {"name": "Cabin", "code": await next_code(secret)}
+    step = await remote.flow(data, first["flow_id"])
     assert step["step_id"] == "share", step
     step = await remote.flow(SHARE, step["flow_id"])
     step = await remote.flow({"approver": "off"}, step["flow_id"])

@@ -271,6 +271,7 @@ class SiteLinkConfigFlow(ConfigFlow, domain=DOMAIN):
     _unsaved: dict[str, Any] | None = None
     _options: dict[str, Any]
     _package: tuple[str, dict[str, Any]]
+    _imported: dict[str, Any] | None = None
 
     @staticmethod
     @callback
@@ -396,34 +397,38 @@ class SiteLinkConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             self._site_name = clean_name(user_input[CONF_NAME])
-            try:
-                package = read_package(
-                    await self.hass.async_add_executor_job(
-                        _read_upload, self.hass, user_input["file"]
+            # An uploaded file can only be read once, so keep what was read.
+            if self._imported is None:
+                try:
+                    self._imported = read_package(
+                        await self.hass.async_add_executor_job(
+                            _read_upload, self.hass, user_input["file"]
+                        )
                     )
-                )
-            except InvalidPackage as err:
-                errors["file"] = str(err)
-            else:
-                if error := await self._async_import(package, user_input[CONF_CODE]):
-                    errors[
-                        "base" if error not in ("wrong_code", "locked") else CONF_CODE
-                    ] = f"package_{error}"
-                else:
+                except InvalidPackage as err:
+                    errors["file"] = str(err)
+            if self._imported is not None:
+                error = await self._async_import(self._imported, user_input[CONF_CODE])
+                if not error:
                     return await self.async_step_finish()
-        schema = vol.Schema(
-            {
-                vol.Required("file"): FileSelector(
-                    FileSelectorConfig(accept=".rsm,.json,application/json")
-                ),
-                vol.Required(CONF_NAME, default=self.hass.config.location_name): str,
-                vol.Required(CONF_CODE): str,
-            }
-        )
+                key = CONF_CODE if error in ("wrong_code", "locked") else "base"
+                errors[key] = f"package_{error}"
+        fields: dict[Any, Any] = {}
+        if self._imported is None:
+            fields[vol.Required("file")] = FileSelector(
+                FileSelectorConfig(accept=".rsm,.json,application/json")
+            )
+        fields[vol.Required(CONF_NAME, default=self.hass.config.location_name)] = str
+        fields[vol.Required(CONF_CODE)] = str
         return self.async_show_form(
             step_id="remote_package",
-            data_schema=schema,
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(fields), {CONF_NAME: getattr(self, "_site_name", None)}
+            ),
             errors=errors,
+            description_placeholders={
+                "main": self._imported["main"] if self._imported else "",
+            },
             last_step=False,
         )
 

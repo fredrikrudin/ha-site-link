@@ -2,6 +2,17 @@
 
 What was done, why, and what is still unknown. Newest first.
 
+## 2026-12-21: 0.5.1
+
+**Changed**
+- After a wrong code, the import keeps the file, so only a new code is needed. An uploaded file can be read only once, so before this the file had to be chosen again.
+
+**Added**
+- The README explains the import step by step, with pictures from Home Assistant 2026.12.3.
+
+**Tested**
+- `tests/e2e.py`: 38 steps, all passed. New: a new code in the same wizard, without the file, after a wrong one.
+
 ## 2026-12-20: 0.5.0
 
 **Added**

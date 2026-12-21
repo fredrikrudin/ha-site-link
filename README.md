@@ -2,7 +2,7 @@
 
 Follow a remote Home Assistant (a cabin, a boat, a caravan) from your main one, and control the lights, switches and plugs you approve.
 
-> **0.5.0, a prototype.** Tested between two local Home Assistant 2026.12 servers, not yet through Nabu Casa. Don't rely on it for alarms, heating or frost protection.
+> **0.5.1, a prototype.** Tested between two local Home Assistant 2026.12 servers, not yet through Nabu Casa. Don't rely on it for alarms, heating or frost protection.
 
 Only the main site must be reachable, for example through Nabu Casa. The remote site connects out over port 443, so it needs no open ports, VPN or subscription.
 
@@ -167,12 +167,43 @@ Reload the browser once after pairing, so that it finds the cards.
 If nobody can be at both sites at once, the main site can make a pairing file. Take it to the remote site on a USB stick, keep it in OneDrive, or send it by e-mail.
 
 1. **Main site:** Add integration > Remote Site Monitor > *Main site: make a pairing file*. Choose whose authenticator app must approve it, how many days it is valid (1 to 30), and enter a code from that app. Download the file.
-2. **Remote site:** Add integration > Remote Site Monitor > *Remote site: import a pairing file*. Choose the file, and enter a new code from the same app. The main site checks it.
-3. Choose what to share, as when pairing with a code.
+2. **Remote site:** import the file, as below.
 
 ![Making a pairing file on the main site](docs/package.png)
 
-Why the file can be stored anywhere:
+### Import the file on the remote site
+
+Nobody needs to be at the main site, but it must be online and reachable. The remote site needs internet access, and you need a browser connected to it, for example a laptop on the site's own network.
+
+1. Install Remote Site Monitor and restart Home Assistant.
+2. Settings > Devices & services > Add integration > Remote Site Monitor > **Remote site: import a pairing file**.
+3. Fill in:
+   - **Pairing file:** the `.rsm` file. It is uploaded from the device whose browser you use, so the USB stick goes in that laptop, not in the Home Assistant box. On a phone, the file picker can usually take it straight from OneDrive.
+   - **Name of this site:** for example *Cabin*.
+   - **Code from the authenticator app:** from the app named when the file was made. It must be a **new** code, not the one used to make the file. Wait for the next one if needed.
+4. Choose what to share, and whether the main site may ask for changes later with a code.
+
+| 1. Choose the file and enter a code | 2. A wrong code keeps the file | 3. Choose what to share | 4. Done |
+|---|---|---|---|
+| <img src="docs/import/2-filled.png" width="190" alt="The form with the file chosen and a code"> | <img src="docs/import/3-wrong.png" width="190" alt="The main site did not accept the code"> | <img src="docs/import/4-share.png" width="190" alt="Choose what Home can see"> | <img src="docs/import/6-done.png" width="190" alt="The site is added"> |
+
+**What happens when you press Next:**
+
+1. The remote site checks that it is a pairing file, from the same version, and not expired.
+2. It connects out to the address in the file, and checks that the main site's key is the one in the file. Another server at that address is refused.
+3. It sends the package number, the code and its name, encrypted.
+4. The main site checks that the file has not been used, withdrawn or expired, and that the code is right.
+5. If all is right, the main site adds the site and marks the file as used. If not, the wizard says why: a wrong code, a file that was already used, or a main site that can't be reached.
+
+Good to know:
+
+- The main site checks the code, so **the main site's clock** must be right.
+- After a wrong code the file is kept, so enter the next code. Five wrong codes make the file unusable.
+- The file can be deleted afterwards. It works only once.
+- If you close the wizard after the main site has approved, but before you have chosen what to share, the remote site tells the main site that it was cancelled.
+
+### Why the file can be stored anywhere
+
 
 - **It holds nothing that works alone:** the main site's address, its public key, a package number, the approver's name and when it expires. No passwords, private keys or tokens.
 - **A code is needed twice**, from the same authenticator app: to make the file and to use it. The main site checks both.

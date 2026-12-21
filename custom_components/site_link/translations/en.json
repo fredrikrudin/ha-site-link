@@ -89,7 +89,7 @@
       },
       "remote_package": {
         "title": "Import a pairing file",
-        "description": "Choose the file from the main site, and enter a code from the authenticator app named when it was made. The main site checks the code.",
+        "description": "Choose the file from the main site, and enter a code from the authenticator app named when it was made. The main site checks the code.\n\nAfter a wrong code, the file is kept: just enter the next code.",
         "data": {
           "file": "Pairing file",
           "name": "Name of this site",

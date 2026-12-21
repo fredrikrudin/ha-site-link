@@ -89,7 +89,7 @@
       },
       "remote_package": {
         "title": "Importera en parkopplingsfil",
-        "description": "Välj filen från huvudplatsen och ange en kod från den autentiseringsapp som angavs när den skapades. Huvudplatsen kontrollerar koden.",
+        "description": "Välj filen från huvudplatsen och ange en kod från den autentiseringsapp som angavs när den skapades. Huvudplatsen kontrollerar koden.\n\nEfter en felaktig kod behålls filen: ange bara nästa kod.",
         "data": {
           "file": "Parkopplingsfil",
           "name": "Namn på den här platsen",
