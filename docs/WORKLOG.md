@@ -2,6 +2,10 @@
 
 What was done, why, and what is still unknown. Newest first.
 
+## 2026-12-31: 1.0.0
+
+The first release. No changes to the code since 0.5.1, which works in daily use.
+
 ## 2026-12-21: 0.5.1
 
 **Changed**
