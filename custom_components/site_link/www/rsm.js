@@ -820,6 +820,133 @@ class RsmConnectionCard extends RsmCard {
     return h("ha-card", {}, this.header(site), this.connection(site), this._config.timeline !== false && timeline(this._hass, site.online.entity_id), this.warning());
   }
 }
+// Symbols only: is every site connected, and is anything alarming? Can hide while all is well.
+const ALERT_ICONS = {
+  moisture: "mdi:water-alert", smoke: "mdi:smoke-detector-alert", gas: "mdi:gas-cylinder", carbon_monoxide: "mdi:molecule-co",
+  heat: "mdi:fire", cold: "mdi:snowflake-alert", battery: "mdi:battery-alert", problem: "mdi:alert-circle",
+  safety: "mdi:shield-alert", tamper: "mdi:shield-alert-outline",
+};
+const STATUS_ICONS = {
+  connected: ["ok", "mdi:check-circle"], paused: ["warn", "mdi:pause-circle"], waiting: ["bad", "mdi:lan-disconnect"],
+  offline: ["bad", "mdi:lan-disconnect"], revoked: ["bad", "mdi:link-off"], connecting: ["warn", "mdi:lan-pending"],
+};
+
+class RsmStatusCard extends HTMLElement {
+  constructor() {
+    super();
+    // Home Assistant takes a hidden card out of the page unless it asks to stay. This one must stay to see a warning come.
+    this.connectedWhileHidden = true;
+    this.attachShadow({ mode: "open" });
+    this._root = h("div");
+    this.shadowRoot.append(h("style", {}, `${STYLE}
+      :host([hidden]) { display: none; }
+      .sites { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 10px 14px; }
+      .site { display: flex; align-items: center; gap: 6px; min-height: 44px; min-width: 0; }
+      .site > button, .marks button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; min-width: 32px; }
+      .label { font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 12em; }
+      .marks { display: inline-flex; align-items: center; gap: 2px; }
+      .ok { color: var(--success-color, #2e7d32); } .warn { color: var(--warning-color, #b26a00); } .bad { color: var(--error-color, #c62828); }
+      .home { color: var(--state-icon-color, var(--secondary-text-color)); }
+      .count { font-size: 12px; font-weight: 600; } .note { padding: 12px 16px; }
+    `), this._root);
+  }
+  static getConfigForm() {
+    const hass = document.querySelector("home-assistant")?.hass;
+    return {
+      schema: [
+        { name: "entities", selector: { entity: { multiple: true, include_entities: hass ? links(hass, "main") : undefined } } },
+        { name: "hide_when_ok", selector: { boolean: {} } },
+        { name: "names", default: true, selector: { boolean: {} } },
+      ],
+      computeLabel: (field) => t(hass, `f_${field.name}`),
+    };
+  }
+  static getStubConfig() {
+    return {};
+  }
+  setConfig(config) {
+    this._config = { names: true, ...config };
+    this._seen = null;
+    this._update();
+  }
+  set hass(hass) {
+    this._hass = hass;
+    this._update();
+  }
+  // The dashboard sets this when edit mode starts or ends.
+  set preview(value) {
+    this._preview = Boolean(value);
+    this._seen = null;
+    this._update();
+  }
+  get preview() {
+    return this._preview || false;
+  }
+  getCardSize() {
+    return this.hidden ? 0 : 1;
+  }
+  _update() {
+    const hass = this._hass;
+    if (!hass || !this._config) return;
+    const ids = this._config.entities?.length ? this._config.entities : links(hass, "main");
+    const sites = ids.map((id) => readSite(hass, id)).filter(Boolean);
+    for (const site of sites) {
+      const { status } = site.online.attributes;
+      site.alerts = site.readings.filter((i) => i.alert);
+      // Right after a start the status is "connecting" while nobody knows yet. That is no warning.
+      site.kind = STATUS_ICONS[status] ? status : site.online.state === "off" ? "offline" : "connecting";
+      site.warn = site.alerts.length > 0 || (site.kind !== "connected" && !(site.kind === "connecting" && site.online.state !== "off"));
+    }
+    const warning = sites.some((s) => s.warn);
+    const seen = [hass.language, warning, ...sites.flatMap((s) => [s.name, s.kind, s.online.attributes.icon, ...s.alerts.map((a) => a.id + a.state.state)])].join("|");
+    if (seen === this._seen) return;
+    this._seen = seen;
+    // In the dashboard editor the card stays visible, or it could not be found again.
+    const hide = Boolean(this._config.hide_when_ok && !warning && sites.length > 0 && !this.preview);
+    if (hide !== this.hidden) {
+      this.toggleAttribute("hidden", hide);
+      this.style.display = hide ? "none" : "";
+      this.dispatchEvent(new CustomEvent("card-visibility-changed", { detail: { value: !hide }, bubbles: true, composed: true }));
+    }
+    if (!sites.length) {
+      this._root.replaceChildren(h("ha-card", {}, h("p", { class: "note" }, t(hass, "noSites"))));
+      return;
+    }
+    this._root.replaceChildren(h("ha-card", {}, h("div", { class: "sites", role: "list" }, sites.map((site) => this._site(site)))));
+  }
+  _site(site) {
+    const hass = this._hass;
+    const [tone, icon] = STATUS_ICONS[site.kind];
+    const state = describe(hass, site.online)[2];
+    const seen = site.kind !== "connected" && site.online.attributes.status !== "connecting" && site.online.last_changed;
+    const label = `${site.name}: ${state}${seen ? ` · ${t(hass, "lastSeen", { t: ago(hass, site.online.last_changed) })}` : ""}`;
+    const own = site.online.attributes.icon || "mdi:cabin-a-frame";
+    const mark = (cls, mdi, text, onclick, count) =>
+      h("button", { class: cls, title: text, "aria-label": text, onclick }, h("ha-icon", { icon: mdi }), count > 1 && h("span", { class: "count" }, String(count)));
+    const groups = new Map();
+    for (const alert of site.alerts) {
+      const dc = alert.state.attributes.device_class;
+      if (!groups.has(dc)) groups.set(dc, []);
+      groups.get(dc).push(alert);
+    }
+    return h("div", { class: "site", role: "listitem" },
+      h("button", { title: label, "aria-label": label, onclick: () => moreInfo(this, site.online.entity_id) },
+        h("ha-icon", { class: "home", icon: own }),
+        this._config.names && h("span", { class: "label" }, site.name),
+        h("ha-icon", { class: tone, icon })),
+      groups.size > 0 && h("span", { class: "marks" }, [...groups.values()].map((alerts) =>
+        mark("bad", ALERT_ICONS[alerts[0].state.attributes.device_class] || "mdi:alert-circle",
+          `${site.name}: ${alerts.map((a) => a.name).join(", ")}`, () => moreInfo(this, alerts[0].id), alerts.length))));
+  }
+}
+TEXT.en.f_entities = "Sites (empty: all)";
+TEXT.sv.f_entities = "Platser (tomt: alla)";
+TEXT.en.f_hide_when_ok = "Hide when all is OK";
+TEXT.sv.f_hide_when_ok = "Dölj när allt är OK";
+TEXT.en.f_names = "Show names";
+TEXT.sv.f_names = "Visa namn";
+TEXT.en.d_status = "Symbols for every remote site. Can hide when all is OK.";
+TEXT.sv.d_status = "Symboler för alla fjärrplatser. Kan döljas när allt är OK.";
 TEXT.en.f_show = "Values to show";
 TEXT.sv.f_show = "Värden som visas";
 
@@ -941,11 +1068,11 @@ class RsmPanel extends HTMLElement {
   }
 }
 
-for (const [name, type] of [["rsm-site-card", RsmSiteCard], ["rsm-site-mini-card", RsmSiteMiniCard], ["rsm-connection-card", RsmConnectionCard], ["rsm-live", RsmLive], ["rsm-picture", RsmPicture], ["rsm-connection", RsmConnection], ["rsm-panel", RsmPanel]])
+for (const [name, type] of [["rsm-site-card", RsmSiteCard], ["rsm-site-mini-card", RsmSiteMiniCard], ["rsm-connection-card", RsmConnectionCard], ["rsm-status-card", RsmStatusCard], ["rsm-live", RsmLive], ["rsm-picture", RsmPicture], ["rsm-connection", RsmConnection], ["rsm-panel", RsmPanel]])
   if (!customElements.get(name)) customElements.define(name, type);
 
 window.customCards = window.customCards || [];
 const lang = (document.documentElement.lang || navigator.language || "en").slice(0, 2);
-for (const [type, name, key] of [["rsm-site-card", "Remote Site", "d_full"], ["rsm-site-mini-card", "Remote Site Mini", "d_mini"], ["rsm-connection-card", "Remote Site Connection", "d_connection"]])
+for (const [type, name, key] of [["rsm-site-card", "Remote Site", "d_full"], ["rsm-site-mini-card", "Remote Site Mini", "d_mini"], ["rsm-connection-card", "Remote Site Connection", "d_connection"], ["rsm-status-card", "Remote Site Status", "d_status"]])
   if (!window.customCards.some((c) => c.type === type))
     window.customCards.push({ type, name, description: (TEXT[lang] || TEXT.en)[key], preview: true });

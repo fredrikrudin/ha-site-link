@@ -2,6 +2,18 @@
 
 What was done, why, and what is still unknown. Newest first.
 
+## 2026-12-31: 1.1.0
+
+**Added**
+- `rsm-status-card`, a small card with symbols only: the site's icon, how it is connected, and alerts grouped by kind, such as a leak or smoke. It can hide itself while everything is OK (`hide_when_ok`), and the names can be turned off.
+
+**Found while testing**
+- Home Assistant takes a hidden card out of the page, so it never hears that a warning has started. The card sets `connectedWhileHidden`, as Home Assistant's own cards do.
+- Edit mode starts after the card has drawn, so the card listens for it and shows again. Otherwise a hidden card could not be found to edit.
+
+**Tested**
+- In a dashboard on Home Assistant 2026.12.3: all OK, a leak, the site offline, back online, and edit mode on and off.
+
 ## 2026-12-31: 1.0.0
 
 The first release. No changes to the code since 0.5.1, which works in daily use.

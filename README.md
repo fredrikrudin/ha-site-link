@@ -2,7 +2,7 @@
 
 Follow a remote Home Assistant (a cabin, a boat, a caravan) from your main one, and control the lights, switches and plugs you approve.
 
-> **Version 1.0.0.** Don't rely on it for alarms, heating or frost protection.
+> **Version 1.1.0.** Don't rely on it for alarms, heating or frost protection.
 
 Only the main site must be reachable, for example through Nabu Casa. The remote site connects out over port 443, so it needs no open ports, VPN or subscription.
 
@@ -268,6 +268,13 @@ show: [sensor.rsm_cabin_indoor]
 ```
 
 ```yaml
+type: custom:rsm-status-card      # symbols only, for many sites
+entities: []                      # empty: every site
+hide_when_ok: true                # show only when something is wrong
+names: true                       # the site's name beside its icon
+```
+
+```yaml
 type: custom:rsm-connection-card  # live status, last seen and a test
 entity: binary_sensor.rsm_cabin_online
 ```
@@ -275,6 +282,25 @@ entity: binary_sensor.rsm_cabin_online
 Each site has an icon, a cabin by default. Change it on the main site: Settings > Devices & services > Remote Site Monitor > Configure.
 
 `confirm` is a question in the card. It is not a lock: other cards and automations can use the same entities without it.
+
+### Status card
+
+![The status card: all OK, a water leak, and the site offline. The lower card is hidden while all is OK.](docs/status-card.png)
+
+The status card shows one line of symbols per site: the site's icon, then how it is connected, then any alert. Tap a symbol to see more.
+
+| Symbol | Means |
+|---|---|
+| `mdi:check-circle` (green) | Connected |
+| `mdi:lan-pending` (amber) | Connecting |
+| `mdi:pause-circle` (amber) | Paused |
+| `mdi:lan-disconnect` (red) | Offline, or waiting for the remote site |
+| `mdi:link-off` (red) | The pairing was removed |
+| `mdi:water-alert`, `mdi:smoke-detector-alert` and more (red) | An alert from a shared sensor, such as a leak or smoke. A number shows how many. |
+
+With `hide_when_ok: true` the card takes no room while every site is connected and no alert is on. It comes back by itself when one is. In edit mode it always shows, so it can be found.
+
+A hidden card cannot tell you that Home Assistant itself has stopped. For that, use the alert in [Alert when a site goes offline](#alert-when-a-site-goes-offline), and something outside Home Assistant.
 
 The symbol to the right on a card shows if the site is online. When it is offline, the card says when it was last seen.
 
