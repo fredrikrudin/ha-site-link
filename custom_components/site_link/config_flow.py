@@ -527,7 +527,7 @@ class SiteLinkConfigFlow(ConfigFlow, domain=DOMAIN):
                 ),
                 "approver": content["approver"],
                 "expires": expires.strftime("%Y-%m-%d %H:%M"),
-                "minutes": str(DOWNLOAD_TIME // 60),
+                "hours": str(DOWNLOAD_TIME // 3600),
             },
         )
 

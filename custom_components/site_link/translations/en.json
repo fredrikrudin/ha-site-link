@@ -81,7 +81,7 @@
       },
       "package_ready": {
         "title": "Download the pairing file",
-        "description": "**Download:** {link}. The link works for {minutes} minutes.\n\nSave it where you like. On the remote site, choose *Remote site: import a pairing file*, and enter a code from **{approver}**'s authenticator app.\n\nThe file works once, until {expires}. You can withdraw it from this menu."
+        "description": "**Download:** {link}. The link works for {hours} hours.\n\nSave it where you like. On the remote site, choose *Remote site: import a pairing file*, and enter a code from **{approver}**'s authenticator app.\n\nThe file works once, until {expires}. You can withdraw it from this menu."
       },
       "withdraw": {
         "title": "Withdraw pairing files",

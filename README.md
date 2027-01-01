@@ -2,7 +2,7 @@
 
 Follow a remote Home Assistant (a cabin, a boat, a caravan) from your main one, and control the lights, switches and plugs you approve.
 
-> **Version 1.4.0.** Don't rely on it for alarms, heating or frost protection.
+> **Version 1.4.1.** Don't rely on it for alarms, heating or frost protection.
 
 Only the main site must be reachable, for example through Nabu Casa. The remote site connects out over port 443, so it needs no open ports, VPN or subscription.
 
@@ -166,7 +166,7 @@ Reload the browser once after pairing, so that it finds the cards.
 
 If nobody can be at both sites at once, the main site can make a pairing file. Take it to the remote site on a USB stick, keep it in OneDrive, or send it by e-mail.
 
-1. **Main site:** Add integration > Remote Site Monitor > *Main site: make a pairing file*. Choose whose authenticator app must approve it, how many days it is valid (1 to 30), and enter a code from that app. Download the file.
+1. **Main site:** Add integration > Remote Site Monitor > *Main site: make a pairing file*. Choose whose authenticator app must approve it, how many days it is valid (1 to 30), and enter a code from that app. Download the file. The download link works for 2 hours. It needs no sign-in, so don't share it: the file holds no secret, but it is one of the two things needed to pair.
 2. **Remote site:** import the file, as below.
 
 ![Making a pairing file on the main site](docs/package.png)

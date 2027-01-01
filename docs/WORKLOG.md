@@ -2,6 +2,11 @@
 
 What was done, why, and what is still unknown. Newest first.
 
+## 2027-01-01: 1.4.1
+
+**Changed**
+- The download link for a pairing file works for 2 hours instead of 10 minutes, so there is time to get it onto a USB stick or OneDrive. The file itself is valid for as many days as chosen, as before. The link is still random, works without signing in, and is forgotten when Home Assistant restarts.
+
 ## 2027-01-01: 1.4.0
 
 **Added**

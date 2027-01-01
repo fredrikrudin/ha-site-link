@@ -81,7 +81,7 @@
       },
       "package_ready": {
         "title": "Ladda ner parkopplingsfilen",
-        "description": "**Ladda ner:** {link}. Länken fungerar i {minutes} minuter.\n\nSpara den där du vill. Välj *Fjärrplats: importera en parkopplingsfil* på fjärrplatsen och ange en kod från **{approver}**s autentiseringsapp.\n\nFilen fungerar en gång, till {expires}. Du kan dra tillbaka den från den här menyn."
+        "description": "**Ladda ner:** {link}. Länken fungerar i {hours} timmar.\n\nSpara den där du vill. Välj *Fjärrplats: importera en parkopplingsfil* på fjärrplatsen och ange en kod från **{approver}**s autentiseringsapp.\n\nFilen fungerar en gång, till {expires}. Du kan dra tillbaka den från den här menyn."
       },
       "withdraw": {
         "title": "Dra tillbaka parkopplingsfiler",

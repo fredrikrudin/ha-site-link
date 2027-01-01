@@ -840,7 +840,7 @@ class ConnectView(_SocketView):
 
 
 class PackageView(HomeAssistantView):
-    """Download a package. The link is random and works for ten minutes."""
+    """Download a package. The link is random and works for two hours."""
 
     url = PATH_PACKAGE + "/{token}"
     name = "api:site_link:package"
