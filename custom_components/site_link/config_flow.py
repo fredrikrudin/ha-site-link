@@ -68,6 +68,7 @@ from .const import (
     DEFAULT_ICON,
     DOMAIN,
     DOWNLOAD_TIME,
+    GUIDE_FILE,
     HANDSHAKE_TIMEOUT,
     MAX_PACKAGE_DAYS,
     NAME,
@@ -524,6 +525,10 @@ class SiteLinkConfigFlow(ConfigFlow, domain=DOMAIN):
                 "link": (
                     f'<a href="{link}" download="{content["file"]}" target="_blank" '
                     f'rel="noopener">{content["file"]}</a>'
+                ),
+                "guide": (
+                    f'<a href="{content["guide"]}" download="{GUIDE_FILE}" '
+                    f'target="_blank" rel="noopener">{GUIDE_FILE}</a>'
                 ),
                 "approver": content["approver"],
                 "expires": expires.strftime("%Y-%m-%d %H:%M"),

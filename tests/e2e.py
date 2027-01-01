@@ -959,6 +959,17 @@ async def check_package(main: Server, remote: Server, online: str) -> None:
         async with main.http.get(main.url + link) as r:  # no login needed
             assert r.status == 200 and "attachment" in r.headers["Content-Disposition"]
             data = await r.read()
+        guide = step["description_placeholders"]["guide"].split('"')[1]
+        async with main.http.get(main.url + guide) as r:
+            assert r.status == 200, r.status
+            assert r.headers["Content-Type"].startswith("text/markdown"), r.headers
+            assert 'filename="connection.md"' in r.headers["Content-Disposition"]
+            text = await r.text()
+        content = json.loads(data)
+        assert text.startswith(f"# Connect to {content['main']}"), text[:80]
+        for part in (content["url"], content["approver"], "remote-site-home.rsm"):
+            assert part in text, (part, text)
+        assert content["package"] not in text and content["key"] not in text
         assert (await main.flow({}, step["flow_id"]))["reason"] == "package_made"
         return data
 

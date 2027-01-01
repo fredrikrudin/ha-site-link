@@ -1545,7 +1545,8 @@ class RsmPanel extends HTMLElement {
           h("div", { class: "sub" }, live)),
         symbol(hass, site.online)),
       timeline(hass, id),
-      h("div", { class: "actions" }, h("button", { class: "act first", onclick: () => act("reconnect") }, t(hass, "reconnect")), hours,
+      // Reconnect only when there is something to reconnect: offline, waiting or paused.
+      h("div", { class: "actions" }, site.online.state !== "on" && h("button", { class: "act first", onclick: () => act("reconnect") }, t(hass, "reconnect")), hours,
         h("button", { class: "act", onclick: () => this._edit(id, false) }, t(hass, "edit"))),
       list(t(hass, "allowed", { s: site.name }), control),
       list(t(hass, "shared", { s: site.name }), share.filter((e) => !control.includes(e))));

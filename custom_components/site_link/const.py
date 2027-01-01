@@ -36,6 +36,7 @@ PATH_PACKAGE = "/api/site_link/package"
 
 PACKAGE_FORMAT = "remote-site-monitor"
 PACKAGE_DAYS, MAX_PACKAGE_DAYS = 7, 30
+GUIDE_FILE = "connection.md"  # instructions that go with a pairing file
 DOWNLOAD_TIME = 7200  # seconds the download link works: 2 hours
 
 PAIRING_WINDOW = 300  # seconds the pairing endpoint stays open

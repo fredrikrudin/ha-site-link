@@ -2,7 +2,7 @@
 
 Follow a remote Home Assistant (a cabin, a boat, a caravan) from your main one, and control the lights, switches and plugs you approve.
 
-> **Version 1.4.1.** Don't rely on it for alarms, heating or frost protection.
+> **Version 1.5.0.** Don't rely on it for alarms, heating or frost protection.
 
 Only the main site must be reachable, for example through Nabu Casa. The remote site connects out over port 443, so it needs no open ports, VPN or subscription.
 
@@ -166,7 +166,7 @@ Reload the browser once after pairing, so that it finds the cards.
 
 If nobody can be at both sites at once, the main site can make a pairing file. Take it to the remote site on a USB stick, keep it in OneDrive, or send it by e-mail.
 
-1. **Main site:** Add integration > Remote Site Monitor > *Main site: make a pairing file*. Choose whose authenticator app must approve it, how many days it is valid (1 to 30), and enter a code from that app. Download the file. The download link works for 2 hours. It needs no sign-in, so don't share it: the file holds no secret, but it is one of the two things needed to pair.
+1. **Main site:** Add integration > Remote Site Monitor > *Main site: make a pairing file*. Choose whose authenticator app must approve it, how many days it is valid (1 to 30), and enter a code from that app. Download the file, and `connection.md` next to it: instructions for whoever is at the remote site, in the main site's language, with the main site's name and address, whose code is needed and until when the file works. It holds nothing the file doesn't. The download links work for 2 hours. It needs no sign-in, so don't share it: the file holds no secret, but it is one of the two things needed to pair.
 2. **Remote site:** import the file, as below.
 
 ![Making a pairing file on the main site](docs/package.png)
@@ -387,7 +387,7 @@ In automations, use the action `site_link.test`. It returns `ok` and a list of `
 
 ## Reconnect
 
-A lost connection is retried by itself, after 2 seconds at first and at most about 6 minutes. On the remote site's status page you can also choose **Reconnect now** or **Try again in** some hours. The main site then shows *Paused until*, not *Connection lost*.
+A lost connection is retried by itself, after 2 seconds at first and at most about 6 minutes. On the remote site's status page you can also choose **Reconnect now**, shown only when it isn't connected, or **Try again in** some hours. The main site then shows *Paused until*, not *Connection lost*.
 
 | Action | Where | |
 |---|---|---|

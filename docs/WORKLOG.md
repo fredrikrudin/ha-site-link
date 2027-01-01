@@ -2,6 +2,17 @@
 
 What was done, why, and what is still unknown. Newest first.
 
+## 2027-01-01: 1.5.0
+
+**Added**
+- `connection.md`, downloaded next to a pairing file: instructions for whoever is at the remote site. In the main site's language (Swedish or English), with the main site's name and address, whose code is needed and until when. It holds nothing the file doesn't, and not the package number or key.
+
+**Changed**
+- The remote site's status page shows **Reconnect now** only when it isn't connected. *Try again in* stays, to pause.
+
+**Tested**
+- `tests/e2e.py`: the instructions download next to the file, as Markdown named connection.md, with the right names and address and without the package number or key.
+
 ## 2027-01-01: 1.4.1
 
 **Changed**

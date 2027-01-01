@@ -34,6 +34,7 @@ from .const import (
     CONF_ROLE,
     DOMAIN,
     DOWNLOAD_TIME,
+    GUIDE_FILE,
     HANDSHAKE_TIMEOUT,
     MANAGE_TIMEOUT,
     MAX_CATALOG,
@@ -57,6 +58,7 @@ from .const import (
     SAVING_AGE,
     SERVER_TIMEOUT,
 )
+from .guide import connection_guide
 from .manage import ManageError
 from .mfa import CodeChecker
 from .mirror import Mirror
@@ -529,7 +531,7 @@ class Hub:
         self.checker = CodeChecker(hass)
         self.seen: dict[str, float] = {}
         self.packages: dict[str, dict[str, Any]] = {}
-        self._downloads: dict[str, tuple[float, str, bytes]] = {}
+        self._downloads: dict[str, tuple[float, str, bytes, str]] = {}
         self._package_store: Store[dict[str, dict[str, Any]]] = Store(
             hass, 1, f"{DOMAIN}.packages", private=True
         )
@@ -590,15 +592,35 @@ class Hub:
         self._downloads = {t: d for t, d in self._downloads.items() if d[0] > now}
         name = f"remote-site-{slugify(self.hass.config.location_name) or 'main'}.rsm"
         data = json.dumps(content, indent=2).encode()
-        self._downloads[token] = (now + DOWNLOAD_TIME, name, data)
-        return f"{PATH_PACKAGE}/{token}", {**content, "file": name}
+        self._downloads[token] = (now + DOWNLOAD_TIME, name, data, "application/json")
+        # Instructions to keep with the file, in the main site's language.
+        guide = connection_guide(
+            main=self.hass.config.location_name,
+            url=url,
+            file=name,
+            approver=approver_name,
+            expires=dt_util.as_local(dt_util.utc_from_timestamp(expires)),
+            language=self.hass.config.language,
+        )
+        guide_token = secrets.token_urlsafe(24)
+        self._downloads[guide_token] = (
+            now + DOWNLOAD_TIME,
+            GUIDE_FILE,
+            guide.encode(),
+            "text/markdown; charset=utf-8",
+        )
+        return f"{PATH_PACKAGE}/{token}", {
+            **content,
+            "file": name,
+            "guide": f"{PATH_PACKAGE}/{guide_token}",
+        }
 
-    def download(self, token: str) -> tuple[str, bytes] | None:
-        """Return a package file while its link works."""
+    def download(self, token: str) -> tuple[str, bytes, str] | None:
+        """Return a package file, or its instructions, while the link works."""
         found = self._downloads.get(token)
         if not found or found[0] < time.monotonic():
             return None
-        return found[1], found[2]
+        return found[1], found[2], found[3]
 
     @callback
     def withdraw_packages(self) -> int:
@@ -840,7 +862,7 @@ class ConnectView(_SocketView):
 
 
 class PackageView(HomeAssistantView):
-    """Download a package. The link is random and works for two hours."""
+    """Download a package or its instructions. The link is random, works two hours."""
 
     url = PATH_PACKAGE + "/{token}"
     name = "api:site_link:package"
@@ -851,10 +873,11 @@ class PackageView(HomeAssistantView):
         hub = request.app[KEY_HASS].data[DATA_HUB]
         if not (found := hub.download(token)):
             return _not_found()
-        name, data = found
+        name, data, kind = found
         return web.Response(
             body=data,
-            content_type="application/json",
+            content_type=kind.split(";")[0],
+            charset="utf-8" if "charset" in kind else None,
             headers={
                 "Content-Disposition": f'attachment; filename="{name}"',
                 "Cache-Control": "no-store",
