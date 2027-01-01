@@ -1,4 +1,4 @@
-"""Actions: reconnect now, or try again in some hours."""
+"""Actions: reconnect now, try again in some hours, test, and restart a remote site."""
 
 import voluptuous as vol
 
@@ -10,13 +10,15 @@ from homeassistant.core import (
     SupportsResponse,
     callback,
 )
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.service import async_register_admin_service
 
 from .check import async_test
 from .client import MainLink
 from .const import DOMAIN, MAX_PAUSE_HOURS
+from .hub import Site
+from .manage import ManageError
 from .state import LinkState
 
 _ENTRY = {vol.Required(ATTR_CONFIG_ENTRY_ID): cv.string}
@@ -49,6 +51,35 @@ async def _test(call: ServiceCall) -> ServiceResponse:
     return await async_test(call.hass, _link(call))
 
 
+async def _restart(call: ServiceCall) -> None:
+    site = _link(call)
+    if not isinstance(site, Site):
+        raise ServiceValidationError(
+            translation_domain=DOMAIN, translation_key="restart_on_remote"
+        )
+    try:
+        await site.async_restart(call.data["target"], call.data.get("code", ""))
+    except ManageError as err:
+        key = _RESTART_ERRORS.get(str(err), "failed")
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key=key,
+            translation_placeholders={"name": site.entry.title},
+        ) from err
+
+
+# What the remote site answered, and what to tell the user.
+_RESTART_ERRORS = {
+    "restart_off": "restart_off",
+    "wrong_code": "restart_wrong_code",
+    "locked": "restart_locked",
+    "manage_off": "restart_manage_off",
+    "config_invalid": "restart_config_invalid",
+    "offline": "offline",
+    "no_answer": "no_answer",
+}
+
+
 @callback
 def async_register_services(hass: HomeAssistant) -> None:
     """Register the actions."""
@@ -70,4 +101,17 @@ def async_register_services(hass: HomeAssistant) -> None:
         "pause",
         _pause,
         vol.Schema({**_ENTRY, vol.Required("hours"): hours}),
+    )
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        "restart",
+        _restart,
+        vol.Schema(
+            {
+                **_ENTRY,
+                vol.Optional("target", default="core"): vol.In(["core", "host"]),
+                vol.Optional("code"): vol.All(cv.string, vol.Length(max=20)),
+            }
+        ),
     )

@@ -40,6 +40,7 @@ from .const import (
     SHARE_DOMAINS,
     SNAPSHOT_CHUNK,
 )
+from .restart import allowed, needs_code
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -155,6 +156,8 @@ class Sharer:
                     manage=await can_manage(),
                     test=True,
                     saving=self._entry.options.get(CONF_SAVE_DATA, False),
+                    restart=allowed(self._hass, self._entry),
+                    restart_code=needs_code(self._hass, self._entry),
                 )
                 await self._share()
         except ChannelError as err:

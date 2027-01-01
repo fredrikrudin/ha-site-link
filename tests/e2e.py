@@ -252,6 +252,95 @@ async def run(base: Path) -> None:
             await asyncio.gather(main.stop(), remote.stop())
 
 
+async def check_restart(main: Server, remote: Server, secret: str) -> None:
+    """Restart the remote site from the main site, with a code when there is an approver."""
+    entry = (await main.entries())[0]["entry_id"]
+    here = (await remote.entries())[0]["entry_id"]
+    online = "binary_sensor.rsm_cabin_online"
+
+    async def restart(**data):
+        return await main.ws_command("site_link/restart", entry_id=entry, **data)
+
+    async def options(*steps: dict) -> dict:
+        path = "config/config_entries/options/flow"
+        step = await remote.api("POST", path, {"handler": here})
+        for data in steps:
+            step = await remote.api("POST", f"{path}/{step['flow_id']}", data)
+        return step
+
+    async def attributes() -> dict:
+        return (await main.api("GET", f"states/{online}"))["attributes"]
+
+    async def until(key: str, value) -> None:
+        for _ in range(50):
+            if (await attributes()).get(key) == value:
+                return
+            await asyncio.sleep(0.2)
+        raise AssertionError((key, value, await attributes()))
+
+    assert await restart(target="core", code="123456") == "restart_off"
+    step = await options({"next_step_id": "restart"})
+    assert step["step_id"] == "restart", step  # an approver is chosen: with a code
+    choices = step["data_schema"][0]["selector"]["select"]["options"]
+    assert choices == ["off", "core"], choices  # no Supervisor, no computer
+    step = await remote.api(
+        "POST", f"config/config_entries/options/flow/{step['flow_id']}",
+        {"restart": "core"},
+    )  # fmt: skip
+    assert step["type"] == "create_entry", step
+    await until("restart", "core")
+    assert (await attributes())["restart_code"] is True
+    assert await restart(target="host", code="123456") == "restart_off"
+    assert await restart(target="core", code="000000") == "wrong_code"
+    assert await restart(target="core") == "wrong_code"
+    print("ok  restart is off until the remote site allows it, and needs a code")
+
+    config = remote.dir / "configuration.yaml"
+    good = config.read_text()
+    config.write_text(good + "broken: [\n")  # YAML that can't be read
+    assert await restart(target="core", code=await next_code(secret)) == (
+        "config_invalid"
+    )
+    config.write_text(good)
+    assert await main.state(online) == "on"
+    print("ok  a configuration with errors is not restarted")
+
+    assert await restart(target="core", code=await next_code(secret)) is None
+    notes = json.dumps(await remote.ws_command("persistent_notification/get"))
+    assert "restarted Home Assistant. A code from Test was used." in notes, notes
+    assert (await attributes())["restarting"] is True
+    took = await main.wait_state(online, "off", 60)
+    # Home Assistant asks to be started again with exit code 100. The Supervisor
+    # or a container's restart policy does that. Here the test does it.
+    assert await asyncio.wait_for(remote.proc.wait(), 60) == 100
+    await remote.start()
+    took += await main.wait_state(online, "on", 120)
+    # The remote site connects out before its own web server listens.
+    for _ in range(120):
+        try:
+            if (await remote.api("GET", "config"))["state"] == "RUNNING":
+                break
+        except aiohttp.ClientError:
+            pass
+        await asyncio.sleep(0.5)
+    assert (await attributes())["restarting"] is False
+    print(f"ok  remote site restarted with a code, back after {took:.0f} s")
+
+    step = await options({"next_step_id": "approver"}, {"approver": "off"})
+    assert step["type"] == "create_entry", step
+    await until("restart_code", False)
+    step = await options({"next_step_id": "restart"})
+    assert step["step_id"] == "restart_no_code", step
+    step = await remote.api(
+        "POST", f"config/config_entries/options/flow/{step['flow_id']}",
+        {"restart": "off"},
+    )  # fmt: skip
+    await until("restart", "off")
+    assert await restart(target="core") == "restart_off"
+    print("ok  without an approver no code is asked for, and it can be turned off")
+    await asyncio.sleep(3)  # the response time is measured a second after connecting
+
+
 async def check_saver(main: Server, remote: Server) -> None:
     """Save data follows a lock, and a change by hand holds until the next change."""
     saver = "switch.rsm_home_save_data"
@@ -427,7 +516,7 @@ async def next_code(secret: str) -> str:
     return totp(secret)
 
 
-async def check_manage(main: Server, remote: Server) -> None:
+async def check_manage(main: Server, remote: Server) -> str:
     """Change what is shared from the main site, approved with a code."""
     entry = (await main.entries())[0]["entry_id"]
     here = (await remote.entries())[0]["entry_id"]
@@ -535,6 +624,7 @@ async def check_manage(main: Server, remote: Server) -> None:
     assert await local("save", share=["sensor.indoor"], control=["light.porch"]) is None
     await main.wait_state("light.rsm_cabin_porch", "on", 5)
     print("ok  changed at the remote site without a code")
+    return secret
 
 
 async def live_status(server: Server, entry: str) -> dict:
@@ -911,9 +1001,10 @@ async def scenario(main: Server, remote: Server) -> None:
     print("ok  heartbeat measured")
 
     await check_sharing(main, remote)
-    await check_manage(main, remote)
+    secret = await check_manage(main, remote)
     await check_camera(main, remote)
     await check_saver(main, remote)
+    await check_restart(main, remote, secret)
     await check_status(main, remote, online)
     await check_reconnect(main, remote, online)
 
@@ -986,6 +1077,7 @@ async def scenario(main: Server, remote: Server) -> None:
             and re.search("ERROR|Traceback|Exception", line)
             and "turbojpeg" not in line
             and "Cabin is offline" not in line  # asked for in check_reconnect
+            and "annotatedyaml" not in line  # the broken YAML in check_restart
         ]
         assert not bad, (server.name, bad[:5])
     print("ok  no errors in either log")

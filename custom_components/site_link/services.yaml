@@ -34,3 +34,21 @@ new_picture:
     entity:
       integration: site_link
       domain: camera
+restart:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: site_link
+    target:
+      default: core
+      selector:
+        select:
+          translation_key: restart_target
+          options:
+            - core
+            - host
+    code:
+      selector:
+        text:

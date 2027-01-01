@@ -2,7 +2,7 @@
 
 Follow a remote Home Assistant (a cabin, a boat, a caravan) from your main one, and control the lights, switches and plugs you approve.
 
-> **Version 1.2.0.** Don't rely on it for alarms, heating or frost protection.
+> **Version 1.3.0.** Don't rely on it for alarms, heating or frost protection.
 
 Only the main site must be reachable, for example through Nabu Casa. The remote site connects out over port 443, so it needs no open ports, VPN or subscription.
 
@@ -395,8 +395,28 @@ A lost connection is retried by itself, after 2 seconds at first and at most abo
 | `site_link.test` | Both | Returns the result of a test |
 | `site_link.new_picture` | Main | Gets a new picture from a camera |
 | `site_link.pause` | Remote | `hours`, 0.25 to 168. A restart ends the pause |
+| `site_link.restart` | Main | Restarts a remote site that allows it. See [Restart a remote site](#restart-a-remote-site) |
 
 A pause also stops monitoring and control from the main site, and only someone at the remote site can end it early.
+
+## Restart a remote site
+
+A site far away can be restarted from the main site: Home Assistant, or the computer it runs on. It is off until the remote site turns it on.
+
+![Left: Restart on the main site, with a code. Right: the setting on the remote site.](docs/restart.png)
+
+**On the remote site:** Settings > Devices & services > Remote Site Monitor > Configure > **Restart from “Home”**. Choose *Nothing*, *Home Assistant*, or *Home Assistant or the computer*. The computer can only be chosen where the Supervisor can restart it (Home Assistant OS and Supervised).
+
+**On the main site:** the status page, with **Show status** on, has **Restart…** for every site that allows it. Only administrators see it.
+
+- **With a code when MFA is on.** If the remote site has chosen whose authenticator app approves changes (*Changes from “Home”, with a code*), every restart needs a new code from that app, checked at the remote site. Codes work once, and five wrong ones lock it, as for other changes.
+- **Without an approver, no code is asked for.** Any administrator on the main site can then restart the remote site. The setting says so.
+- Before it restarts Home Assistant, the remote site checks its configuration. With errors it refuses, so that a mistake can't leave the site without Home Assistant.
+- The remote site gets a notification for every restart, and for every wrong code. It also fires the event `site_link_restart`.
+- The main site shows *Restarting* until the site connects again.
+- Home Assistant comes back by itself on Home Assistant OS and Supervised, and in a container started with a restart policy such as `--restart=unless-stopped`. A Core install needs a service manager that starts it again, as for Home Assistant's own **Restart**.
+
+In automations, use the action `site_link.restart`, with `target` (`core` or `host`) and `code` if the remote site asks for one.
 
 ## Alert when a site goes offline
 
@@ -426,6 +446,7 @@ actions:
 - **Nabu Casa and MFA** are part of a safe setup. See [Before you start](#before-you-start-a-safe-setup).
 - **Changes from the main site** are checked by the remote site against its own authenticator register. One code gives one change and works once. After five wrong codes there is a lock of 15 minutes, which doubles up to a day.
 - **Enter codes only on a main site you trust.** If it were hijacked, it could use the code you type for another change than the one you chose, or together with your password to log in to the remote site while the code is valid.
+- **Restarts** are off until the remote site allows them. With an approver chosen, each one needs a code checked at the remote site. Without one, any administrator on the main site can restart it.
 - **Revoke** a site by deleting it on the main site. A remote site that was removed or copied shows up under Repairs.
 - **The first pairing** relies on TLS and on you checking the name shown. Plain `http://` is accepted only for local addresses, for testing.
 - **Backups contain the site's private key.** Encrypt them. If one leaks, delete `.storage/site_link.identity` while Home Assistant is stopped, and pair again.

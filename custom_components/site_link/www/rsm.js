@@ -617,6 +617,7 @@ const STYLE = `
   .result ha-icon { flex: none; --mdc-icon-size: 20px; } .result .good ha-icon { color: var(--success-color, #2e7d32); } .result .bad ha-icon { color: var(--error-color, #c62828); }
   .mini { display: flex; align-items: center; padding-inline-end: 16px; gap: 12px; } .mini .head { flex: 1; min-width: 0; padding: 10px 0 10px 16px; }
   .chips { display: flex; gap: 14px; font-size: 14px; font-weight: 500; white-space: nowrap; } .chips .alert { color: var(--error-color, #c62828); }
+  .targets { border: 0; margin: 0 0 8px; padding: 0; display: flex; flex-wrap: wrap; gap: 0 20px; } .targets legend { padding: 0; margin-bottom: 4px; font-size: 14px; }
   rsm-history { display: block; } .hist { padding: 4px 16px 12px; } .hist h3 { margin: 0; flex: 1; }
   .hist-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
   .tabs { display: inline-flex; border: 1px solid var(--divider-color, #e0e0e0); border-radius: 18px; overflow: hidden; }
@@ -676,7 +677,7 @@ class RsmCard extends HTMLElement {
     const hide = this._config.hide || [];
     if (site) for (const key of ["controls", "readings", "cameras"]) site[key] = site[key].filter((i) => !hide.includes(i.id));
     const seen = site
-      ? [this._hass.language, site.name, site.online.state, site.online.attributes.status, site.online.attributes.next_attempt, site.online.attributes.saving, JSON.stringify(site.online.attributes.save_data_auto ?? null), ...[...site.controls, ...site.readings, ...site.cameras, ...site.details].flatMap((i) => [i.id, i.name, i.state.last_updated, i.state.state])].join("|")
+      ? [this._hass.language, site.name, site.online.state, site.online.attributes.status, site.online.attributes.next_attempt, site.online.attributes.saving, site.online.attributes.restart, site.online.attributes.restarting, site.online.attributes.restart_code, JSON.stringify(site.online.attributes.save_data_auto ?? null), ...[...site.controls, ...site.readings, ...site.cameras, ...site.details].flatMap((i) => [i.id, i.name, i.state.last_updated, i.state.state])].join("|")
       : "none";
     if (seen === this._seen) return;
     this._seen = seen;
@@ -828,6 +829,7 @@ class RsmConnectionCard extends RsmCard {
   static extraFields = [
     { name: "history", selector: { boolean: {} } },
     { name: "save_data", selector: { boolean: {} } },
+    { name: "restart", selector: { boolean: {} } },
     { name: "warning", default: true, selector: { boolean: {} } },
   ];
   getCardSize() {
@@ -837,6 +839,7 @@ class RsmConnectionCard extends RsmCard {
     const history = this._config.history;
     return h("ha-card", {}, this.header(site), this.connection(site),
       !history && this._config.timeline !== false && timeline(this._hass, site.online.entity_id),
+      this._config.restart && this.restart(site),
       history && this.history(site),
       this._config.save_data && this.saveData(site),
       this.warning());
@@ -845,6 +848,15 @@ class RsmConnectionCard extends RsmCard {
     this._history ||= document.createElement("rsm-history");
     this._history.follow(this._hass, site.online.attributes.config_entry_id);
     return this._history;
+  }
+  // Only on the main site, for administrators, when the remote site allows it.
+  restart(site) {
+    const hass = this._hass;
+    const { role, restart = "off", restarting } = site.online.attributes;
+    if (role !== "main" || restart === "off" || !hass.user?.is_admin) return null;
+    if (restarting) return h("p", { class: "note", role: "status" }, t(hass, "restarting", { s: site.name }));
+    return h("div", { class: "actions" }, h("button", { class: "act", "data-key": "restart",
+      disabled: site.online.state !== "on", onclick: () => new RestartDialog(hass, this.shadowRoot, site) }, t(hass, "restartAsk")));
   }
   // On the remote site this is the setting. The main site can only show it.
   saveData(site) {
@@ -867,6 +879,51 @@ class RsmConnectionCard extends RsmCard {
       h("ha-icon", { icon: on ? "mdi:signal-4g" : "mdi:signal-cellular-outline" }),
       h("div", { class: "what" }, h("div", {}, label), h("div", { class: "sub" }, note)),
       end));
+  }
+}
+
+// Ask a remote site to restart. The remote site decides if it may, and checks the code.
+class RestartDialog {
+  constructor(hass, parent, site) {
+    const { restart, restart_code: needsCode, config_entry_id: entryId } = site.online.attributes;
+    const tx = (key, values) => t(hass, key, { s: site.name, ...values });
+    const error = h("p", { class: "error", role: "alert" });
+    const choice = (value, label, checked) => h("label", { class: "check" },
+      h("input", { type: "radio", name: "rsm-target", value, checked }), label);
+    const targets = restart === "host"
+      ? h("fieldset", { class: "targets" }, h("legend", {}, tx("restartWhat")), choice("core", "Home Assistant", true), choice("host", tx("restartHost"), false))
+      : null;
+    const code = needsCode ? h("input", { id: "rsm-code", inputmode: "numeric", autocomplete: "one-time-code", maxlength: 7, required: true, pattern: "[0-9]{3} ?[0-9]{3}" }) : null;
+    const submit = h("button", { class: "act first", type: "submit" }, tx("restartGo"));
+    const form = h("form", { class: "body", onsubmit: async (event) => {
+      event.preventDefault();
+      error.textContent = "";
+      form.inert = true;
+      const target = form.querySelector('input[name="rsm-target"]:checked')?.value || "core";
+      try {
+        await hass.callWS({ type: "site_link/restart", entry_id: entryId, target, ...(code ? { code: code.value.replace(/\s/g, "") } : {}) });
+        this.dialog.close();
+      } catch (err) {
+        const key = { no_answer: "e_restart_no_answer", manage_off: "e_restart_manage_off" }[err.code] || `e_${err.code}`;
+        const text = tx(key);
+        error.textContent = text.startsWith("e_") ? tx("e_restart_other") : text;
+        if (code) { code.value = ""; code.focus(); }
+      } finally {
+        form.inert = false;
+      }
+    } },
+      h("p", {}, tx("restartText")),
+      targets,
+      code && h("label", { for: "rsm-code" }, tx("codeLabel")),
+      code && h("div", { class: "line" }, code),
+      h("p", { class: "help" }, tx(needsCode ? "restartCodeHelp" : "restartNoCode")),
+      h("div", { class: "line end" }, h("button", { class: "act", type: "button", onclick: () => this.dialog.close() }, tx("cancel")), submit));
+    this.dialog = h("dialog", { "aria-label": tx("restartTitle"), onclose: () => this.dialog.remove() },
+      h("style", {}, EDITOR_STYLE),
+      h("div", { class: "top" }, h("h2", {}, tx("restartTitle"))), error, form);
+    parent.append(this.dialog);
+    this.dialog.showModal();
+    (code || submit).focus();
   }
 }
 
@@ -1193,6 +1250,36 @@ TEXT.en.saveDataMain = "Set on {s}";
 TEXT.sv.saveDataMain = "Ställs in på {s}";
 TEXT.en.saveDataAuto = "Automatic: on while {e} is {v}";
 TEXT.sv.saveDataAuto = "Automatiskt: på medan {e} är {v}";
+TEXT.en.restartAsk = "Restart…";
+TEXT.sv.restartAsk = "Starta om…";
+TEXT.en.restartTitle = "Restart {s}?";
+TEXT.sv.restartTitle = "Starta om {s}?";
+TEXT.en.restartText = "{s} will be gone for a while, usually a few minutes. After a restart of the computer it can take longer. It connects again by itself.";
+TEXT.sv.restartText = "{s} är borta en stund, oftast några minuter. Efter en omstart av datorn kan det ta längre. Den ansluter igen av sig själv.";
+TEXT.en.restartWhat = "What to restart";
+TEXT.sv.restartWhat = "Vad ska startas om";
+TEXT.en.restartHost = "The computer";
+TEXT.sv.restartHost = "Datorn";
+TEXT.en.restartGo = "Restart";
+TEXT.sv.restartGo = "Starta om";
+TEXT.en.restartCodeHelp = "{s} checks the code. Home Assistant is only restarted if its configuration has no errors.";
+TEXT.sv.restartCodeHelp = "{s} kontrollerar koden. Home Assistant startas bara om ifall konfigurationen är utan fel.";
+TEXT.en.restartNoCode = "{s} asks for no code, because nobody there is chosen to approve changes. Home Assistant is only restarted if its configuration has no errors.";
+TEXT.sv.restartNoCode = "{s} kräver ingen kod, eftersom ingen där är vald att godkänna ändringar. Home Assistant startas bara om ifall konfigurationen är utan fel.";
+TEXT.en.restarting = "Restarting. {s} connects again when it is up.";
+TEXT.sv.restarting = "Startar om. {s} ansluter igen när den är igång.";
+TEXT.en.e_restart_off = "{s} doesn't allow this restart. It is turned on at {s}.";
+TEXT.sv.e_restart_off = "{s} tillåter inte den här omstarten. Det slås på hos {s}.";
+TEXT.en.e_config_invalid = "{s} has errors in its configuration, so Home Assistant was not restarted.";
+TEXT.sv.e_config_invalid = "{s} har fel i konfigurationen, så Home Assistant startades inte om.";
+TEXT.en.e_restart_no_answer = "No answer. {s} may be restarting anyway. Wait a few minutes before you try again.";
+TEXT.sv.e_restart_no_answer = "Inget svar. {s} kanske startar om ändå. Vänta några minuter innan du försöker igen.";
+TEXT.en.e_restart_manage_off = "The approver at {s} no longer has an authenticator app. Nothing was restarted.";
+TEXT.sv.e_restart_manage_off = "Godkännaren hos {s} har inte längre någon autentiseringsapp. Inget startades om.";
+TEXT.en.e_restart_other = "That didn't work. {s} was not restarted.";
+TEXT.sv.e_restart_other = "Det gick inte. {s} startades inte om.";
+TEXT.en.f_restart = "Allow restarting the remote site";
+TEXT.sv.f_restart = "Tillåt omstart av fjärrplatsen";
 TEXT.en.isOn = "On";
 TEXT.sv.isOn = "På";
 TEXT.en.isOff = "Off";
@@ -1249,7 +1336,7 @@ class RsmPanel extends HTMLElement {
   _test(id) {
     if (!this._tests.has(id)) {
       const card = document.createElement("rsm-connection-card");
-      card.setConfig({ entity: id, history: true, save_data: true, warning: false, name: t(this._hass, "connectionTo", { s: readSite(this._hass, id)?.name }) });
+      card.setConfig({ entity: id, history: true, save_data: true, restart: true, warning: false, name: t(this._hass, "connectionTo", { s: readSite(this._hass, id)?.name }) });
       this._tests.set(id, card);
     }
     const card = this._tests.get(id);

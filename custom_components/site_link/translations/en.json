@@ -205,7 +205,8 @@
         "menu_options": {
           "share": "What “{name}” can see and control",
           "approver": "Changes from “{name}”, with a code",
-          "save_data": "Save data automatically, for example when the door is locked"
+          "save_data": "Save data automatically, for example when the door is locked",
+          "restart": "Restart from “{name}”"
         }
       },
       "site": {
@@ -250,6 +251,20 @@
         "data": {
           "save_data_state": "State"
         }
+      },
+      "restart": {
+        "title": "Restart from “{name}”?",
+        "description": "When this site is far away, a restart can fix it without a trip. **{name}** can then restart Home Assistant here, or the whole computer.\n\nEvery restart needs a new code from **{approver}**'s authenticator app, checked here. Five wrong codes lock it for a while. Before a restart of Home Assistant, the configuration is checked, so that a mistake can't leave the site without Home Assistant.\n\nYou get a notification here for every restart.",
+        "data": {
+          "restart": "What may be restarted"
+        }
+      },
+      "restart_no_code": {
+        "title": "Restart from “{name}”?",
+        "description": "When this site is far away, a restart can fix it without a trip. **{name}** can then restart Home Assistant here, or the whole computer.\n\n**No code is needed**, because nobody is chosen to approve changes from {name}. Anyone who is an administrator there can then restart this site. To ask for a code, choose someone under *Changes from “{name}”, with a code*.\n\nBefore a restart of Home Assistant, the configuration is checked, so that a mistake can't leave the site without Home Assistant. You get a notification here for every restart.",
+        "data": {
+          "restart": "What may be restarted"
+        }
       }
     },
     "error": {
@@ -291,6 +306,24 @@
     },
     "no_picture": {
       "message": "The camera at {name} gave no picture."
+    },
+    "restart_off": {
+      "message": "{name} doesn't allow this restart. It is turned on at {name}."
+    },
+    "restart_wrong_code": {
+      "message": "The code was not right, or was already used. {name} was not restarted."
+    },
+    "restart_locked": {
+      "message": "Too many wrong codes. Try again later."
+    },
+    "restart_manage_off": {
+      "message": "The approver at {name} no longer has an authenticator app. Nothing was restarted."
+    },
+    "restart_config_invalid": {
+      "message": "{name} has errors in its configuration, so Home Assistant was not restarted."
+    },
+    "restart_on_remote": {
+      "message": "Restarts are asked for from the main site."
     }
   },
   "services": {
@@ -331,12 +364,43 @@
     "new_picture": {
       "name": "New picture",
       "description": "Asks the remote site for a new still picture from a camera."
+    },
+    "restart": {
+      "name": "Restart remote site",
+      "description": "Asks a remote site to restart Home Assistant, or the computer it runs on. The remote site must allow it, and asks for a code if it has an approver.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Site",
+          "description": "The paired remote site."
+        },
+        "target": {
+          "name": "What to restart",
+          "description": "Home Assistant, or the computer it runs on."
+        },
+        "code": {
+          "name": "Code",
+          "description": "From the approver's authenticator app, if the remote site asks for one."
+        }
+      }
     }
   },
   "selector": {
     "approver": {
       "options": {
         "off": "Nobody: only change it at this site"
+      }
+    },
+    "restart": {
+      "options": {
+        "off": "Nothing",
+        "core": "Home Assistant",
+        "host": "Home Assistant or the computer"
+      }
+    },
+    "restart_target": {
+      "options": {
+        "core": "Home Assistant",
+        "host": "The computer"
       }
     }
   }

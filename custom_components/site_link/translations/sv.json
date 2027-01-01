@@ -205,7 +205,8 @@
         "menu_options": {
           "share": "Vad ”{name}” kan se och styra",
           "approver": "Ändringar från ”{name}”, med kod",
-          "save_data": "Spara data automatiskt, till exempel när dörren är låst"
+          "save_data": "Spara data automatiskt, till exempel när dörren är låst",
+          "restart": "Omstart från ”{name}”"
         }
       },
       "site": {
@@ -250,6 +251,20 @@
         "data": {
           "save_data_state": "Läge"
         }
+      },
+      "restart": {
+        "title": "Omstart från ”{name}”?",
+        "description": "När platsen ligger långt bort kan en omstart lösa problemet utan en resa. **{name}** kan då starta om Home Assistant här, eller hela datorn.\n\nVarje omstart kräver en ny kod från **{approver}**s autentiseringsapp, och koden kontrolleras här. Fem felaktiga koder låser en stund. Innan Home Assistant startas om kontrolleras konfigurationen, så att ett fel inte lämnar platsen utan Home Assistant.\n\nDu får en avisering här vid varje omstart.",
+        "data": {
+          "restart": "Vad får startas om"
+        }
+      },
+      "restart_no_code": {
+        "title": "Omstart från ”{name}”?",
+        "description": "När platsen ligger långt bort kan en omstart lösa problemet utan en resa. **{name}** kan då starta om Home Assistant här, eller hela datorn.\n\n**Ingen kod behövs**, eftersom ingen är vald att godkänna ändringar från {name}. Alla som är administratörer där kan då starta om den här platsen. Vill du kräva en kod väljer du någon under *Ändringar från ”{name}”, med kod*.\n\nInnan Home Assistant startas om kontrolleras konfigurationen, så att ett fel inte lämnar platsen utan Home Assistant. Du får en avisering här vid varje omstart.",
+        "data": {
+          "restart": "Vad får startas om"
+        }
       }
     },
     "error": {
@@ -291,6 +306,24 @@
     },
     "no_picture": {
       "message": "Kameran på {name} gav ingen bild."
+    },
+    "restart_off": {
+      "message": "{name} tillåter inte den här omstarten. Det slås på hos {name}."
+    },
+    "restart_wrong_code": {
+      "message": "Koden stämde inte eller var redan använd. {name} startades inte om."
+    },
+    "restart_locked": {
+      "message": "För många felaktiga koder. Försök igen senare."
+    },
+    "restart_manage_off": {
+      "message": "Godkännaren hos {name} har inte längre någon autentiseringsapp. Inget startades om."
+    },
+    "restart_config_invalid": {
+      "message": "{name} har fel i konfigurationen, så Home Assistant startades inte om."
+    },
+    "restart_on_remote": {
+      "message": "Omstarter begärs från huvudplatsen."
     }
   },
   "services": {
@@ -331,12 +364,43 @@
     "new_picture": {
       "name": "Ny bild",
       "description": "Ber fjärrplatsen om en ny stillbild från en kamera."
+    },
+    "restart": {
+      "name": "Starta om fjärrplats",
+      "description": "Ber en fjärrplats starta om Home Assistant, eller datorn den körs på. Fjärrplatsen måste tillåta det, och kräver en kod om den har en godkännare.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Plats",
+          "description": "Den parkopplade fjärrplatsen."
+        },
+        "target": {
+          "name": "Vad startas om",
+          "description": "Home Assistant, eller datorn den körs på."
+        },
+        "code": {
+          "name": "Kod",
+          "description": "Från godkännarens autentiseringsapp, om fjärrplatsen kräver en."
+        }
+      }
     }
   },
   "selector": {
     "approver": {
       "options": {
         "off": "Ingen: ändra bara på den här platsen"
+      }
+    },
+    "restart": {
+      "options": {
+        "off": "Inget",
+        "core": "Home Assistant",
+        "host": "Home Assistant eller datorn"
+      }
+    },
+    "restart_target": {
+      "options": {
+        "core": "Home Assistant",
+        "host": "Datorn"
       }
     }
   }

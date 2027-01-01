@@ -190,6 +190,31 @@ def ws_subscribe_status(
 
 
 @websocket_api.websocket_command(
+    {
+        vol.Required("type"): "site_link/restart",
+        vol.Required("entry_id"): str,
+        vol.Required("target"): vol.In(["core", "host"]),
+        vol.Optional("code"): vol.All(str, vol.Length(max=20)),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_restart(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Ask a remote site to restart."""
+    try:
+        site = _entry(hass, msg).runtime_data
+        if not isinstance(site, Site):
+            raise ManageError("unknown_site")
+        await site.async_restart(msg["target"], msg.get("code", ""))
+    except ManageError as err:
+        connection.send_error(msg["id"], str(err), str(err))
+        return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
     {vol.Required("type"): "site_link/history", vol.Required("entry_id"): str}
 )
 @callback
@@ -272,6 +297,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_remove,
         ws_subscribe_status,
         ws_history,
+        ws_restart,
         ws_test,
     ):
         websocket_api.async_register_command(hass, command)

@@ -21,6 +21,7 @@ CONF_APPROVER = "approver"
 CONF_SAVE_DATA = "save_data"
 CONF_SAVE_DATA_ENTITY = "save_data_entity"
 CONF_SAVE_DATA_STATE = "save_data_state"
+CONF_RESTART = "restart"
 ROLE_MAIN = "main"
 ROLE_REMOTE = "remote"
 

@@ -2,6 +2,26 @@
 
 What was done, why, and what is still unknown. Newest first.
 
+## 2027-01-01: 1.3.0
+
+**Added**
+- Restart a remote site from the main site: Home Assistant, or the computer where the Supervisor can restart it. Off until the remote site turns it on, under Configure. On the main site: **Restart…** on the status page, for administrators, the action `site_link.restart`, and the websocket command `site_link/restart`.
+
+**Decided**
+- "Protected by MFA if enabled": if the remote site has an approver, every restart needs a new code from that authenticator app, checked at the remote site with the same lock as other changes. Without an approver no code is asked for, and the setting says plainly that any administrator on the main site can then restart the site.
+- The remote site checks its configuration before it restarts Home Assistant, and refuses if there are errors. A restart that doesn't come back is the worst outcome for a site far away.
+- The answer is sent before the restart, 2 seconds ahead, so the main site knows it was accepted. The main site shows *Restarting* until the site connects again.
+- No button entity, because a button can't ask for a code.
+
+**Tested**
+- `tests/e2e.py`: 43 steps, all passed, then the log check was changed to allow the broken YAML that the test writes on purpose. New: off by default, no computer without the Supervisor, wrong and missing codes, a configuration with errors refused, a real restart of the remote Home Assistant with a code and back online, and no code asked for without an approver.
+- In the browser: the setting on the remote site, the dialog on the main site, and a wrong code.
+
+**Found while testing**
+- The restart, started 2 seconds later, first ran in a worker thread, where it can't start anything, so nothing happened. It now runs in the event loop.
+- Home Assistant no longer starts itself again: it exits with code 100 and leaves that to the Supervisor or a container's restart policy. The README says so. The test starts the remote site again itself.
+- An unknown integration in the configuration is only a warning now, so the test uses YAML that can't be read.
+
 ## 2027-01-01: 1.2.0
 
 **Changed**

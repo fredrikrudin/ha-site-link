@@ -167,6 +167,9 @@ class Site(LinkState):
         self.can_manage = False
         self.can_test = False
         self.saving = False
+        self.can_restart = "off"
+        self.restart_code = True
+        self.restarting = False
         self.pictures: dict[str, Picture] = {}
         self._parts: dict[int, bytearray] = {}
         self._picture_locks: dict[str, asyncio.Lock] = {}
@@ -196,6 +199,8 @@ class Site(LinkState):
             await channel.send("welcome", version=PROTOCOL_VERSION, time=time.time())
             self.source = source
             self.can_manage = False
+            self.can_restart = "off"
+            self.restarting = False
             self.mirror.start()
             self._pause_until = None
             ir.async_delete_issue(self.hass, DOMAIN, f"site_left_{self.entry.entry_id}")
@@ -217,6 +222,11 @@ class Site(LinkState):
                         self.can_manage = message.get("manage") is True
                         self.can_test = message.get("test") is True
                         self.saving = message.get("saving") is True
+                        restart = message.get("restart")
+                        self.can_restart = (
+                            restart if restart in ("core", "host") else "off"
+                        )
+                        self.restart_code = message.get("restart_code") is not False
                         self.notify()
                     case "catalog":
                         self._add_to_catalog(message)
@@ -348,6 +358,16 @@ class Site(LinkState):
         if self.mirror.complete:
             for entity_id in self.pictures.keys() - self.mirror.entities.keys():
                 del self.pictures[entity_id]
+
+    async def async_restart(self, target: str, code: str = "") -> None:
+        """Ask the remote site to restart Home Assistant or the computer."""
+        if self.can_restart == "off" or (
+            target == "host" and self.can_restart != "host"
+        ):
+            raise ManageError("restart_off")
+        await self._manage(next(self._command_ids), "restart", target=target, code=code)
+        self.restarting = True
+        self.notify()
 
     async def async_manage(self, kind: str, **data: Any) -> None:
         """Ask the remote site to change what it shares."""

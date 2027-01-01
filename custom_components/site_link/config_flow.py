@@ -20,6 +20,7 @@ from homeassistant.config_entries import (
 from homeassistant.const import CONF_CODE, CONF_ICON, CONF_NAME, CONF_URL
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.hassio import is_hassio
 from homeassistant.helpers.selector import (
     EntitySelector,
     EntitySelectorConfig,
@@ -56,6 +57,7 @@ from .const import (
     CONF_APPROVER,
     CONF_CONTROL,
     CONF_PEER_KEY,
+    CONF_RESTART,
     CONF_ROLE,
     CONF_SAVE_DATA_ENTITY,
     CONF_SAVE_DATA_STATE,
@@ -219,7 +221,7 @@ class ShareOptionsFlow(OptionsFlow):
         """Choose what to change."""
         return self.async_show_menu(
             step_id="init",
-            menu_options=["share", "approver", "save_data"],
+            menu_options=["share", "approver", "save_data", "restart"],
             description_placeholders={"name": self.config_entry.title},
         )
 
@@ -289,6 +291,47 @@ class ShareOptionsFlow(OptionsFlow):
             data_schema=schema,
             description_placeholders={"name": self.config_entry.title},
         )
+
+    async def async_step_restart(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Choose if the main site may restart this site."""
+        options = self.config_entry.options
+        if user_input is not None:
+            return self.async_create_entry(
+                data={**options, CONF_RESTART: user_input[CONF_RESTART]}
+            )
+        choices = ["off", "core", *(["host"] if is_hassio(self.hass) else [])]
+        current = options.get(CONF_RESTART, "off")
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    CONF_RESTART, default=current if current in choices else "core"
+                ): SelectSelector(
+                    SelectSelectorConfig(
+                        options=choices,
+                        translation_key=CONF_RESTART,
+                        mode=SelectSelectorMode.LIST,
+                    )
+                )
+            }
+        )
+        approver = options.get(CONF_APPROVER)
+        user = await self.hass.auth.async_get_user(approver) if approver else None
+        return self.async_show_form(
+            step_id="restart" if user else "restart_no_code",
+            data_schema=schema,
+            description_placeholders={
+                "name": self.config_entry.title,
+                "approver": (user.name or "") if user else "",
+            },
+        )
+
+    async def async_step_restart_no_code(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """The same choice, when no code is needed."""
+        return await self.async_step_restart(user_input)
 
     async def async_step_save_data_state(
         self, user_input: dict[str, Any] | None = None

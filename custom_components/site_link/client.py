@@ -51,6 +51,7 @@ from .const import (
 from .hub import Hub
 from .manage import Manager, async_can_manage
 from .picture import PictureSender
+from .restart import Restarter
 from .share import Sharer
 from .state import LinkState, Status
 
@@ -278,6 +279,7 @@ class MainLink(LinkState):
             self._channel = channel
             sharer = self._sharer = Sharer(self.hass, self.entry, channel)
             manager = Manager(self.hass, self.entry, channel, self.hub.checker)
+            restarter = Restarter(self.hass, self.entry, channel, self.hub.checker)
             pictures = PictureSender(self.hass, self.entry, channel, sharer)
             sharer.set_clock(welcome.get("time"))
             self.set_online()
@@ -286,7 +288,7 @@ class MainLink(LinkState):
                 "site_link sharing",
             )
             try:
-                await self._listen(channel, sharer, manager, pictures)
+                await self._listen(channel, sharer, manager, pictures, restarter)
             finally:
                 self._sharer = None
                 sending.cancel()
@@ -299,6 +301,7 @@ class MainLink(LinkState):
         sharer: Sharer,
         manager: Manager,
         pictures: PictureSender,
+        restarter: Restarter,
     ) -> None:
         """Handle messages, and check that the main site still answers."""
         ping_sent: float | None = None
@@ -320,6 +323,8 @@ class MainLink(LinkState):
                 sharer.handle_command(message)
             elif message["type"] in ("manage_open", "manage_save", "manage_remove"):
                 manager.handle(message)
+            elif message["type"] == "restart":
+                restarter.handle(message)
             elif message["type"] == "take_picture":
                 pictures.handle(message)
             elif message["type"] == "test":

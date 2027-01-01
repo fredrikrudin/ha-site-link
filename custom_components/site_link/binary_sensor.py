@@ -82,6 +82,9 @@ class OnlineSensor(LinkEntity, BinarySensorEntity):
             extra: dict[str, Any] = {
                 "manage": self.link.can_manage,
                 "saving": self.link.saving,
+                "restart": self.link.can_restart,
+                "restart_code": self.link.restart_code,
+                "restarting": self.link.restarting,
             }
         else:
             options = self._entry.options
