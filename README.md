@@ -2,7 +2,7 @@
 
 Follow a remote Home Assistant (a cabin, a boat, a caravan) from your main one, and control the lights, switches and plugs you approve.
 
-> **Version 1.5.0.** Don't rely on it for alarms, heating or frost protection.
+> **Version 1.5.1.** Don't rely on it for alarms, heating or frost protection.
 
 Only the main site must be reachable, for example through Nabu Casa. The remote site connects out over port 443, so it needs no open ports, VPN or subscription.
 
@@ -287,7 +287,7 @@ Each site has an icon, a cabin by default. Change it on the main site: Settings 
 
 ![The status card: all OK, a water leak, and the site offline. The lower card is hidden while all is OK.](docs/status-card.png)
 
-The status card shows one line of symbols per site: the site's icon, then how it is connected, then any alert. Tap a symbol to see more.
+The status card shows one line of symbols per site: the site's icon, then how it is connected, then any alert. Tap the site, or the update symbol, to open the Remote Site Monitor page. Tap an alert to see that sensor. The page is for administrators, so for others a tap on the site shows its details instead.
 
 | Symbol | Means |
 |---|---|

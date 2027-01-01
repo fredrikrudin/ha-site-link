@@ -524,6 +524,7 @@ const EDITOR_STYLE = `
 const moreInfo = (el, entityId) =>
   el.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId }, bubbles: true, composed: true }));
 
+const PANEL_PATH = "remote-sites";
 const go = (path) => {
   history.pushState(null, "", path);
   window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
@@ -1281,8 +1282,12 @@ class RsmStatusCard extends HTMLElement {
       if (!groups.has(dc)) groups.set(dc, []);
       groups.get(dc).push(alert);
     }
+    // The page is for administrators. Others get the details instead.
+    const admin = hass.user?.is_admin;
+    const open = admin ? () => go(`/${PANEL_PATH}`) : () => moreInfo(this, site.online.entity_id);
+    const title = admin ? `${label} · ${t(hass, "openPage")}` : label;
     return h("div", { class: "site", role: "listitem" },
-      h("button", { title: label, "aria-label": label, onclick: () => moreInfo(this, site.online.entity_id) },
+      h("button", { title, "aria-label": title, onclick: open },
         h("ha-icon", { class: "home", icon: own }),
         this._config.names && h("span", { class: "label" }, site.name),
         h("ha-icon", { class: tone, icon })),
@@ -1290,9 +1295,11 @@ class RsmStatusCard extends HTMLElement {
         mark("bad", ALERT_ICONS[alerts[0].state.attributes.device_class] || "mdi:alert-circle",
           `${site.name}: ${alerts.map((a) => a.name).join(", ")}`, () => moreInfo(this, alerts[0].id), alerts.length)),
         // Updates are news, not a warning: they never make a hidden card show.
-        updates > 0 && mark("info", "mdi:package-up", `${site.name}: ${t(hass, "updatesWaiting", { n: updates })}`, () => moreInfo(this, site.online.entity_id), updates)));
+        updates > 0 && mark("info", "mdi:package-up", `${site.name}: ${t(hass, "updatesWaiting", { n: updates })}`, open, updates)));
   }
 }
+TEXT.en.openPage = "open Remote Site Monitor";
+TEXT.sv.openPage = "öppna Remote Site Monitor";
 TEXT.en.f_entities = "Sites (empty: all)";
 TEXT.sv.f_entities = "Platser (tomt: alla)";
 TEXT.en.f_hide_when_ok = "Hide when all is OK";

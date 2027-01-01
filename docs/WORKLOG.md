@@ -2,6 +2,14 @@
 
 What was done, why, and what is still unknown. Newest first.
 
+## 2027-01-01: 1.5.1
+
+**Changed**
+- Tapping a site on the status card opens the Remote Site Monitor page, and so does the update symbol. An alert still opens its own sensor, since that is what it is about. The page is only for administrators, so others get the site's details, as before.
+
+**Tested**
+- In a dashboard: a tap on the status card opened the page.
+
 ## 2027-01-01: 1.5.0
 
 **Added**
