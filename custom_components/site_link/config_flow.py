@@ -62,6 +62,8 @@ from .const import (
     CONF_SAVE_DATA_ENTITY,
     CONF_SAVE_DATA_STATE,
     CONF_SHARE,
+    CONF_UPDATES,
+    CONF_UPDATES_CODE,
     CONTROL_DOMAINS,
     DEFAULT_ICON,
     DOMAIN,
@@ -221,7 +223,7 @@ class ShareOptionsFlow(OptionsFlow):
         """Choose what to change."""
         return self.async_show_menu(
             step_id="init",
-            menu_options=["share", "approver", "save_data", "restart"],
+            menu_options=["share", "approver", "save_data", "restart", "updates"],
             description_placeholders={"name": self.config_entry.title},
         )
 
@@ -321,6 +323,53 @@ class ShareOptionsFlow(OptionsFlow):
         return self.async_show_form(
             step_id="restart" if user else "restart_no_code",
             data_schema=schema,
+            description_placeholders={
+                "name": self.config_entry.title,
+                "approver": (user.name or "") if user else "",
+            },
+        )
+
+    async def async_step_updates(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Choose if the main site may see and install updates here."""
+        options = self.config_entry.options
+        approver = options.get(CONF_APPROVER)
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            wants_code = user_input.get(CONF_UPDATES_CODE, False)
+            if user_input[CONF_UPDATES] == "install" and wants_code and not approver:
+                errors[CONF_UPDATES_CODE] = "needs_approver"
+            else:
+                return self.async_create_entry(
+                    data={
+                        **options,
+                        CONF_UPDATES: user_input[CONF_UPDATES],
+                        CONF_UPDATES_CODE: wants_code,
+                    }
+                )
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    CONF_UPDATES, default=options.get(CONF_UPDATES, "off")
+                ): SelectSelector(
+                    SelectSelectorConfig(
+                        options=["off", "show", "install"],
+                        translation_key=CONF_UPDATES,
+                        mode=SelectSelectorMode.LIST,
+                    )
+                ),
+                vol.Required(
+                    CONF_UPDATES_CODE,
+                    default=options.get(CONF_UPDATES_CODE, bool(approver)),
+                ): bool,
+            }
+        )
+        user = await self.hass.auth.async_get_user(approver) if approver else None
+        return self.async_show_form(
+            step_id="updates",
+            data_schema=schema,
+            errors=errors,
             description_placeholders={
                 "name": self.config_entry.title,
                 "approver": (user.name or "") if user else "",

@@ -170,6 +170,9 @@ class Site(LinkState):
         self.can_restart = "off"
         self.restart_code = True
         self.restarting = False
+        self.updates_mode = "off"
+        self.updates_code = True
+        self.updates: list[dict[str, Any]] = []
         self.pictures: dict[str, Picture] = {}
         self._parts: dict[int, bytearray] = {}
         self._picture_locks: dict[str, asyncio.Lock] = {}
@@ -201,6 +204,8 @@ class Site(LinkState):
             self.can_manage = False
             self.can_restart = "off"
             self.restarting = False
+            self.updates_mode = "off"
+            self.updates = []
             self.mirror.start()
             self._pause_until = None
             ir.async_delete_issue(self.hass, DOMAIN, f"site_left_{self.entry.entry_id}")
@@ -218,6 +223,8 @@ class Site(LinkState):
                         self.latency = value if type(value) is int else None
                     case "pausing":
                         self._pause_until = parse_pause(message.get("until"))
+                    case "updates":
+                        self._read_updates(message)
                     case "features":
                         self.can_manage = message.get("manage") is True
                         self.can_test = message.get("test") is True
@@ -358,6 +365,65 @@ class Site(LinkState):
         if self.mirror.complete:
             for entity_id in self.pictures.keys() - self.mirror.entities.keys():
                 del self.pictures[entity_id]
+
+    @callback
+    def _read_updates(self, message: dict[str, Any]) -> None:
+        """Keep what the remote site says it can update, checked and trimmed."""
+        mode = message.get("mode")
+        self.updates_mode = mode if mode in ("show", "install") else "off"
+        self.updates_code = message.get("code") is not False
+        items = message.get("items")
+        found: list[dict[str, Any]] = []
+
+        def text(value: Any, size: int) -> str | None:
+            return value[:size] if isinstance(value, str) else None
+
+        for item in items if isinstance(items, list) else []:
+            key = item.get("key") if isinstance(item, dict) else None
+            if not (
+                isinstance(key, str) and key.startswith("update.") and len(key) < 256
+            ):
+                continue
+            url = text(item.get("url"), 500)
+            percent = item.get("percent")
+            found.append(
+                {
+                    "key": key,
+                    "title": text(item.get("title"), 100) or key,
+                    "installed": text(item.get("installed"), 64),
+                    "latest": text(item.get("latest"), 64),
+                    "url": url if url and url.startswith("https://") else None,
+                    "summary": text(item.get("summary"), 600) or "",
+                    "progress": item.get("progress") is True,
+                    "percent": percent
+                    if type(percent) in (int, float) and 0 <= percent <= 100
+                    else None,
+                    "backup": item.get("backup") is True,
+                    "install": item.get("install") is True,
+                }
+            )
+            if len(found) >= 100:
+                break
+        self.updates = found if self.updates_mode != "off" else []
+        self.notify()
+
+    async def async_check_updates(self) -> None:
+        """Ask the remote site to look for updates now."""
+        if self.updates_mode == "off":
+            raise ManageError("updates_off")
+        await self._manage(next(self._command_ids), "check_updates")
+
+    async def async_install_update(
+        self, key: str, backup: bool, code: str = ""
+    ) -> None:
+        """Ask the remote site to install one of the updates it listed."""
+        if self.updates_mode != "install":
+            raise ManageError("updates_off")
+        if not any(item["key"] == key for item in self.updates):
+            raise ManageError("no_update")
+        await self._manage(
+            next(self._command_ids), "install_update", key=key, backup=backup, code=code
+        )
 
     async def async_restart(self, target: str, code: str = "") -> None:
         """Ask the remote site to restart Home Assistant or the computer."""

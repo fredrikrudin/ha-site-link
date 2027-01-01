@@ -215,6 +215,52 @@ async def ws_restart(
 
 
 @websocket_api.websocket_command(
+    {vol.Required("type"): "site_link/check_updates", vol.Required("entry_id"): str}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_check_updates(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Ask a remote site to look for updates."""
+    try:
+        site = _entry(hass, msg).runtime_data
+        if not isinstance(site, Site):
+            raise ManageError("unknown_site")
+        await site.async_check_updates()
+    except ManageError as err:
+        connection.send_error(msg["id"], str(err), str(err))
+        return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "site_link/install_update",
+        vol.Required("entry_id"): str,
+        vol.Required("key"): vol.All(str, vol.Length(max=255)),
+        vol.Optional("backup", default=True): bool,
+        vol.Optional("code"): vol.All(str, vol.Length(max=20)),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_install_update(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Ask a remote site to install one of its updates."""
+    try:
+        site = _entry(hass, msg).runtime_data
+        if not isinstance(site, Site):
+            raise ManageError("unknown_site")
+        await site.async_install_update(msg["key"], msg["backup"], msg.get("code", ""))
+    except ManageError as err:
+        connection.send_error(msg["id"], str(err), str(err))
+        return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
     {vol.Required("type"): "site_link/history", vol.Required("entry_id"): str}
 )
 @callback
@@ -298,6 +344,8 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_subscribe_status,
         ws_history,
         ws_restart,
+        ws_check_updates,
+        ws_install_update,
         ws_test,
     ):
         websocket_api.async_register_command(hass, command)

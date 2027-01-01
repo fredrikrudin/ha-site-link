@@ -85,6 +85,10 @@ class OnlineSensor(LinkEntity, BinarySensorEntity):
                 "restart": self.link.can_restart,
                 "restart_code": self.link.restart_code,
                 "restarting": self.link.restarting,
+                "updates": self.link.updates_mode,
+                "updates_code": self.link.updates_code,
+                "update_count": sum(not item["progress"] for item in self.link.updates),
+                "updates_list": self.link.updates,
             }
         else:
             options = self._entry.options

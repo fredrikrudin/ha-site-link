@@ -54,6 +54,7 @@ from .picture import PictureSender
 from .restart import Restarter
 from .share import Sharer
 from .state import LinkState, Status
+from .updates import Updater
 
 _LOGGER = logging.getLogger(__name__)
 # Changes at every start. Lets the main site notice two copies of one site.
@@ -178,6 +179,7 @@ class MainLink(LinkState):
         self.entry = entry
         self._channel: SecureChannel | None = None
         self._sharer: Sharer | None = None
+        self._updater: Updater | None = None
         self._wake = asyncio.Event()
         self._pause_until: datetime | None = None
 
@@ -186,6 +188,8 @@ class MainLink(LinkState):
         """Apply new choices, without a new connection."""
         if self._sharer:
             self._sharer.update()
+        if self._updater:
+            self._updater.options_changed()
         self.notify()
 
     async def async_reconnect(self) -> None:
@@ -280,6 +284,9 @@ class MainLink(LinkState):
             sharer = self._sharer = Sharer(self.hass, self.entry, channel)
             manager = Manager(self.hass, self.entry, channel, self.hub.checker)
             restarter = Restarter(self.hass, self.entry, channel, self.hub.checker)
+            updater = self._updater = Updater(
+                self.hass, self.entry, channel, self.hub.checker
+            )
             pictures = PictureSender(self.hass, self.entry, channel, sharer)
             sharer.set_clock(welcome.get("time"))
             self.set_online()
@@ -287,11 +294,18 @@ class MainLink(LinkState):
                 sharer.run(lambda: async_can_manage(self.hass, self.entry)),
                 "site_link sharing",
             )
+            updating = self.hass.async_create_background_task(
+                updater.run(), "site_link updates"
+            )
             try:
-                await self._listen(channel, sharer, manager, pictures, restarter)
+                await self._listen(
+                    channel, sharer, manager, pictures, restarter, updater
+                )
             finally:
                 self._sharer = None
+                self._updater = None
                 sending.cancel()
+                updating.cancel()
                 sharer.stop()
                 pictures.stop()
 
@@ -302,6 +316,7 @@ class MainLink(LinkState):
         manager: Manager,
         pictures: PictureSender,
         restarter: Restarter,
+        updater: Updater,
     ) -> None:
         """Handle messages, and check that the main site still answers."""
         ping_sent: float | None = None
@@ -325,6 +340,8 @@ class MainLink(LinkState):
                 manager.handle(message)
             elif message["type"] == "restart":
                 restarter.handle(message)
+            elif message["type"] in ("check_updates", "install_update"):
+                updater.handle(message)
             elif message["type"] == "take_picture":
                 pictures.handle(message)
             elif message["type"] == "test":

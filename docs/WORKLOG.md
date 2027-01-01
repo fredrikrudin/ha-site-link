@@ -2,6 +2,22 @@
 
 What was done, why, and what is still unknown. Newest first.
 
+## 2027-01-01: 1.4.0
+
+**Added**
+- Update a remote site from the main site. The remote site sends the updates its update entities have waiting, again when one changes. The main site can ask it to check for new ones, and to install one of them. On the status page: a list with versions and release notes, **Check for updates** and **Update…**, for administrators. A blue symbol with the number waiting on the status card.
+- A setting on the remote site: Nothing, Show updates, or Show and install, and whether to ask for a code for every install.
+
+**Decided**
+- "MFA as an option": a checkbox, on by default when an approver is chosen. It can't be ticked without an approver, because then nobody could give a code.
+- The main site only sends which entity to update and whether to make a backup, never a version. The remote site checks that the update is still waiting and can be installed. What the remote site sends is trimmed and checked on the main site, as the entity list is.
+- The answer is sent before the install, which can take minutes and can restart the site. A failed install gives a notification at the remote site.
+- Updates are not a warning, so they don't make a hidden status card show.
+
+**Tested**
+- `tests/e2e.py`: 46 steps, all passed, with template update entities at the remote site: off by default, shown only when allowed, no install in show mode, an update that can't be installed refused, wrong and missing codes, and an install with a code and a backup that really ran. Without an approver the code can't be asked for.
+- In the browser: the list, the dialog and the setting. The dialog's backup checkbox ran into the code label, and an update that can't be installed from here had no reason shown. Both fixed.
+
 ## 2027-01-01: 1.3.0
 
 **Added**

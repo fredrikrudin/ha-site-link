@@ -206,7 +206,8 @@
           "share": "What “{name}” can see and control",
           "approver": "Changes from “{name}”, with a code",
           "save_data": "Save data automatically, for example when the door is locked",
-          "restart": "Restart from “{name}”"
+          "restart": "Restart from “{name}”",
+          "updates": "Updates from “{name}”"
         }
       },
       "site": {
@@ -265,12 +266,24 @@
         "data": {
           "restart": "What may be restarted"
         }
+      },
+      "updates": {
+        "title": "Updates from “{name}”?",
+        "description": "**{name}** can see which updates are waiting here, such as Home Assistant, add-ons and integrations from HACS, and ask this site to look for new ones. With *Show and install*, it can also install them, one at a time. It can only pick from the updates listed here, and only the latest version.\n\n**Ask for a code** means every install needs a new code from the authenticator app of the person chosen under *Changes from “{name}”, with a code*. Without a code, any administrator on {name} can install updates here.\n\nYou get a notification here for every install.",
+        "data": {
+          "updates": "{name} may",
+          "updates_code": "Ask for a code for every install"
+        },
+        "data_description": {
+          "updates_code": "Needs someone chosen to approve changes with their authenticator app."
+        }
       }
     },
     "error": {
       "locked": "Too many wrong codes. Try again later.",
       "manage_off": "This user has no authenticator app turned on.",
-      "wrong_app_code": "That code is not right, or was already used. Wait for the next one. If it keeps failing, check the clock on this Home Assistant."
+      "wrong_app_code": "That code is not right, or was already used. Wait for the next one. If it keeps failing, check the clock on this Home Assistant.",
+      "needs_approver": "To ask for a code, first choose whose authenticator app approves changes, under Changes from the main site."
     }
   },
   "exceptions": {
@@ -324,6 +337,12 @@
     },
     "restart_on_remote": {
       "message": "Restarts are asked for from the main site."
+    },
+    "updates_off": {
+      "message": "{name} doesn't allow this. It is turned on at {name}."
+    },
+    "no_update": {
+      "message": "That update is no longer waiting, or is already being installed."
     }
   },
   "services": {
@@ -401,6 +420,13 @@
       "options": {
         "core": "Home Assistant",
         "host": "The computer"
+      }
+    },
+    "updates": {
+      "options": {
+        "off": "Nothing",
+        "show": "Show updates",
+        "install": "Show and install updates"
       }
     }
   }

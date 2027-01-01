@@ -2,7 +2,7 @@
 
 Follow a remote Home Assistant (a cabin, a boat, a caravan) from your main one, and control the lights, switches and plugs you approve.
 
-> **Version 1.3.0.** Don't rely on it for alarms, heating or frost protection.
+> **Version 1.4.0.** Don't rely on it for alarms, heating or frost protection.
 
 Only the main site must be reachable, for example through Nabu Casa. The remote site connects out over port 443, so it needs no open ports, VPN or subscription.
 
@@ -418,6 +418,25 @@ A site far away can be restarted from the main site: Home Assistant, or the comp
 
 In automations, use the action `site_link.restart`, with `target` (`core` or `host`) and `code` if the remote site asks for one.
 
+## Update a remote site
+
+The main site can see which updates are waiting at a remote site, ask it to check for new ones, and install them. It is off until the remote site turns it on.
+
+![Left: the updates of a remote site on the main site. Middle: installing one, with a backup and a code. Right: the setting on the remote site.](docs/updates.png)
+
+**On the remote site:** Settings > Devices & services > Remote Site Monitor > Configure > **Updates from “Home”**. Choose *Nothing*, *Show updates*, or *Show and install updates*, and whether to **ask for a code for every install**.
+
+**On the main site:** the status page, with **Show status** on, lists the updates for every site that shows them: what it is, the version now and the new one, and a link to the release notes. Administrators also get **Check for updates** and **Update…**. The status card shows a blue `mdi:package-up` with the number waiting. It never makes a hidden card show.
+
+- Everything with an update entity at the remote site is listed: Home Assistant Core, the operating system, add-ons, and integrations from HACS, Remote Site Monitor too.
+- The main site can only choose from that list, and only the latest version. The remote site checks again that the update is waiting before it installs.
+- **With a code:** every install needs a new code from the authenticator app of the person chosen under *Changes from “Home”, with a code*. Codes work once, and five wrong ones lock it. The code can only be asked for when someone is chosen.
+- **Without a code**, any administrator on the main site can install updates there.
+- Where the update can make one, a backup is made first, unless you untick it.
+- The remote site gets a notification for every install, and for every wrong code. It also fires the event `site_link_update`.
+- Updates of Home Assistant, the operating system and some integrations restart the remote site. It comes back as after [a restart](#restart-a-remote-site). If an integration from HACS asks for a restart afterwards, use **Restart…**.
+- In automations, the online sensor on the main site has `update_count`, for example to send a notification when it is above 0.
+
 ## Alert when a site goes offline
 
 ```yaml
@@ -446,6 +465,7 @@ actions:
 - **Nabu Casa and MFA** are part of a safe setup. See [Before you start](#before-you-start-a-safe-setup).
 - **Changes from the main site** are checked by the remote site against its own authenticator register. One code gives one change and works once. After five wrong codes there is a lock of 15 minutes, which doubles up to a day.
 - **Enter codes only on a main site you trust.** If it were hijacked, it could use the code you type for another change than the one you chose, or together with your password to log in to the remote site while the code is valid.
+- **Updates** are off until the remote site allows them. The main site can only choose from the updates the remote site lists, and only the latest version. A code can be asked for every install.
 - **Restarts** are off until the remote site allows them. With an approver chosen, each one needs a code checked at the remote site. Without one, any administrator on the main site can restart it.
 - **Revoke** a site by deleting it on the main site. A remote site that was removed or copied shows up under Repairs.
 - **The first pairing** relies on TLS and on you checking the name shown. Plain `http://` is accepted only for local addresses, for testing.

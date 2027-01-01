@@ -206,7 +206,8 @@
           "share": "Vad ”{name}” kan se och styra",
           "approver": "Ändringar från ”{name}”, med kod",
           "save_data": "Spara data automatiskt, till exempel när dörren är låst",
-          "restart": "Omstart från ”{name}”"
+          "restart": "Omstart från ”{name}”",
+          "updates": "Uppdateringar från ”{name}”"
         }
       },
       "site": {
@@ -265,12 +266,24 @@
         "data": {
           "restart": "Vad får startas om"
         }
+      },
+      "updates": {
+        "title": "Uppdateringar från ”{name}”?",
+        "description": "**{name}** kan se vilka uppdateringar som väntar här, till exempel Home Assistant, tillägg och integrationer från HACS, och be platsen leta efter nya. Med *Visa och installera* kan den också installera dem, en i taget. Den kan bara välja bland uppdateringarna som listas här, och bara den senaste versionen.\n\n**Kräv kod** betyder att varje installation kräver en ny kod från autentiseringsappen hos den som är vald under *Ändringar från ”{name}”, med kod*. Utan kod kan alla som är administratörer på {name} installera uppdateringar här.\n\nDu får en avisering här vid varje installation.",
+        "data": {
+          "updates": "{name} får",
+          "updates_code": "Kräv kod för varje installation"
+        },
+        "data_description": {
+          "updates_code": "Kräver att någon är vald att godkänna ändringar med sin autentiseringsapp."
+        }
       }
     },
     "error": {
       "locked": "För många felaktiga koder. Försök igen senare.",
       "manage_off": "Användaren har ingen autentiseringsapp påslagen.",
-      "wrong_app_code": "Koden stämmer inte eller är redan använd. Vänta på nästa. Om det fortsätter, kontrollera klockan i den här Home Assistant."
+      "wrong_app_code": "Koden stämmer inte eller är redan använd. Vänta på nästa. Om det fortsätter, kontrollera klockan i den här Home Assistant.",
+      "needs_approver": "För att kräva kod väljer du först vems autentiseringsapp som godkänner ändringar, under Ändringar från huvudplatsen."
     }
   },
   "exceptions": {
@@ -324,6 +337,12 @@
     },
     "restart_on_remote": {
       "message": "Omstarter begärs från huvudplatsen."
+    },
+    "updates_off": {
+      "message": "{name} tillåter inte det här. Det slås på hos {name}."
+    },
+    "no_update": {
+      "message": "Den uppdateringen väntar inte längre, eller installeras redan."
     }
   },
   "services": {
@@ -401,6 +420,13 @@
       "options": {
         "core": "Home Assistant",
         "host": "Datorn"
+      }
+    },
+    "updates": {
+      "options": {
+        "off": "Inget",
+        "show": "Visa uppdateringar",
+        "install": "Visa och installera uppdateringar"
       }
     }
   }

@@ -25,7 +25,8 @@ from PIL import Image
 REPO = Path(__file__).resolve().parent.parent
 CLIENT_ID = "http://e2e.local/"
 DEVICES = """
-input_boolean: {lamp: {}, plug: {}, pump: {}, door: {}}
+input_boolean: {lamp: {}, plug: {}, pump: {}, door: {}, backup_made: {}}
+input_text: {firmware: {initial: "1.0.0"}}
 input_number: {lamp: {min: 0, max: 255, initial: 200}}
 template:
   - light:
@@ -61,6 +62,27 @@ template:
       - name: Not shared
         default_entity_id: sensor.private
         state: "secret-value"
+  - update:
+      - name: Pump firmware
+        default_entity_id: update.pump_firmware
+        title: Pump firmware
+        installed_version: "{{ states('input_text.firmware') }}"
+        latest_version: "1.1.0"
+        release_url: https://example.com/pump/1.1.0
+        release_summary: Runs the pump longer in frost.
+        backup: true
+        install:
+          - if: "{{ backup }}"
+            then:
+              - action: input_boolean.turn_on
+                target: {entity_id: input_boolean.backup_made}
+          - action: input_text.set_value
+            target: {entity_id: input_text.firmware}
+            data: {value: "1.1.0"}
+      - name: Garage firmware
+        default_entity_id: update.garage_firmware
+        installed_version: "2.0"
+        latest_version: "2.1"
   - lock:
       - name: Front door
         default_entity_id: lock.front_door
@@ -252,6 +274,88 @@ async def run(base: Path) -> None:
             await asyncio.gather(main.stop(), remote.stop())
 
 
+async def check_updates(main: Server, remote: Server, secret: str) -> None:
+    """See and install updates at the remote site, with a code when asked for."""
+    entry = (await main.entries())[0]["entry_id"]
+    here = (await remote.entries())[0]["entry_id"]
+    online = "binary_sensor.rsm_cabin_online"
+
+    async def ws(kind: str, **data):
+        return await main.ws_command(f"site_link/{kind}", entry_id=entry, **data)
+
+    async def updates(**data) -> dict:
+        path = "config/config_entries/options/flow"
+        step = await remote.api("POST", path, {"handler": here})
+        step = await remote.api(
+            "POST", f"{path}/{step['flow_id']}", {"next_step_id": "updates"}
+        )
+        return await remote.api("POST", f"{path}/{step['flow_id']}", data)
+
+    async def attributes() -> dict:
+        return (await main.api("GET", f"states/{online}"))["attributes"]
+
+    async def until(test, what: str) -> dict:
+        for _ in range(50):
+            if test(attrs := await attributes()):
+                return attrs
+            await asyncio.sleep(0.2)
+        raise AssertionError((what, await attributes()))
+
+    attrs = await attributes()
+    assert attrs["updates"] == "off" and attrs["updates_list"] == [], attrs
+    assert await ws("check_updates") == "updates_off"
+    assert await ws("install_update", key="update.pump_firmware") == "updates_off"
+
+    step = await updates(updates="show", updates_code=True)
+    assert step["type"] == "create_entry", step
+    attrs = await until(lambda a: a["updates"] == "show", "show")
+    keys = {item["key"]: item for item in attrs["updates_list"]}
+    assert set(keys) == {"update.pump_firmware", "update.garage_firmware"}, keys
+    pump = keys["update.pump_firmware"]
+    assert (pump["installed"], pump["latest"], pump["backup"], pump["install"]) == (
+        "1.0.0", "1.1.0", True, True
+    ), pump  # fmt: skip
+    assert pump["url"] == "https://example.com/pump/1.1.0", pump
+    assert keys["update.garage_firmware"]["install"] is False
+    assert attrs["update_count"] == 2
+    assert await ws("install_update", key="update.pump_firmware") == "updates_off"
+    assert await ws("check_updates") is None
+    print("ok  updates shown to the main site only when the remote site allows it")
+
+    step = await updates(updates="install", updates_code=True)
+    assert step["type"] == "create_entry", step
+    await until(lambda a: a["updates"] == "install" and a["updates_code"], "install")
+    assert await ws("install_update", key="update.nope") == "no_update"
+    assert (
+        await ws("install_update", key="update.garage_firmware", code="123456")
+        == "no_update"
+    )
+    assert await ws("install_update", key="update.pump_firmware", code="000000") == (
+        "wrong_code"
+    )
+    assert await ws("install_update", key="update.pump_firmware") == "wrong_code"
+    assert await remote.state("input_text.firmware") == "1.0.0"
+    assert (
+        await ws(
+            "install_update",
+            key="update.pump_firmware",
+            backup=True,
+            code=await next_code(secret),
+        )
+        is None
+    )
+    await remote.wait_state("input_text.firmware", "1.1.0", 10)
+    assert await remote.state("input_boolean.backup_made") == "on"
+    notes = json.dumps(await remote.ws_command("persistent_notification/get"))
+    assert (
+        "started an update of Pump firmware, from 1.0.0 to 1.1.0. "
+        "A backup is made first. A code from Test was used."
+    ) in notes, notes
+    attrs = await until(lambda a: a["update_count"] == 1, "installed")
+    assert [i["key"] for i in attrs["updates_list"]] == ["update.garage_firmware"]
+    print("ok  an update installed with a code and a backup, others refused")
+
+
 async def check_restart(main: Server, remote: Server, secret: str) -> None:
     """Restart the remote site from the main site, with a code when there is an approver."""
     entry = (await main.entries())[0]["entry_id"]
@@ -337,6 +441,20 @@ async def check_restart(main: Server, remote: Server, secret: str) -> None:
     )  # fmt: skip
     await until("restart", "off")
     assert await restart(target="core") == "restart_off"
+    step = await options(
+        {"next_step_id": "updates"}, {"updates": "install", "updates_code": True}
+    )
+    assert step["errors"] == {"updates_code": "needs_approver"}, step
+    step = await options(
+        {"next_step_id": "updates"}, {"updates": "install", "updates_code": False}
+    )
+    assert step["type"] == "create_entry", step
+    await until("updates_code", False)
+    step = await options(
+        {"next_step_id": "updates"}, {"updates": "off", "updates_code": False}
+    )
+    await until("updates", "off")
+    assert (await attributes())["updates_list"] == []
     print("ok  without an approver no code is asked for, and it can be turned off")
     await asyncio.sleep(3)  # the response time is measured a second after connecting
 
@@ -1004,6 +1122,7 @@ async def scenario(main: Server, remote: Server) -> None:
     secret = await check_manage(main, remote)
     await check_camera(main, remote)
     await check_saver(main, remote)
+    await check_updates(main, remote, secret)
     await check_restart(main, remote, secret)
     await check_status(main, remote, online)
     await check_reconnect(main, remote, online)

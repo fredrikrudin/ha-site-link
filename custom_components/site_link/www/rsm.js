@@ -618,6 +618,10 @@ const STYLE = `
   .mini { display: flex; align-items: center; padding-inline-end: 16px; gap: 12px; } .mini .head { flex: 1; min-width: 0; padding: 10px 0 10px 16px; }
   .chips { display: flex; gap: 14px; font-size: 14px; font-weight: 500; white-space: nowrap; } .chips .alert { color: var(--error-color, #c62828); }
   .targets { border: 0; margin: 0 0 8px; padding: 0; display: flex; flex-wrap: wrap; gap: 0 20px; } .targets legend { padding: 0; margin-bottom: 4px; font-size: 14px; }
+  .upd { padding: 4px 16px 12px; border-top: 1px solid var(--divider-color, #e0e0e0); } .upd h3 { margin: 8px 0 0; flex: 1; }
+  .upd-list { list-style: none; margin: 4px 0 0; padding: 0; } .upd-item { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 4px 0; }
+  .upd-item ha-icon { flex: none; color: var(--primary-color, #03a9f4); } .upd-item .what { flex: 1; min-width: 0; } .upd-item a { color: var(--primary-color, #03a9f4); }
+  .summary { white-space: pre-wrap; max-height: 160px; overflow: auto; font-size: 13px; color: var(--secondary-text-color); background: var(--secondary-background-color, #f5f5f5); padding: 8px 10px; border-radius: 8px; }
   rsm-history { display: block; } .hist { padding: 4px 16px 12px; } .hist h3 { margin: 0; flex: 1; }
   .hist-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
   .tabs { display: inline-flex; border: 1px solid var(--divider-color, #e0e0e0); border-radius: 18px; overflow: hidden; }
@@ -677,7 +681,7 @@ class RsmCard extends HTMLElement {
     const hide = this._config.hide || [];
     if (site) for (const key of ["controls", "readings", "cameras"]) site[key] = site[key].filter((i) => !hide.includes(i.id));
     const seen = site
-      ? [this._hass.language, site.name, site.online.state, site.online.attributes.status, site.online.attributes.next_attempt, site.online.attributes.saving, site.online.attributes.restart, site.online.attributes.restarting, site.online.attributes.restart_code, JSON.stringify(site.online.attributes.save_data_auto ?? null), ...[...site.controls, ...site.readings, ...site.cameras, ...site.details].flatMap((i) => [i.id, i.name, i.state.last_updated, i.state.state])].join("|")
+      ? [this._hass.language, site.name, site.online.state, site.online.attributes.status, site.online.attributes.next_attempt, site.online.attributes.saving, site.online.attributes.restart, site.online.attributes.restarting, site.online.attributes.restart_code, site.online.attributes.updates, site.online.attributes.updates_code, JSON.stringify(site.online.attributes.updates_list ?? null), JSON.stringify(site.online.attributes.save_data_auto ?? null), ...[...site.controls, ...site.readings, ...site.cameras, ...site.details].flatMap((i) => [i.id, i.name, i.state.last_updated, i.state.state])].join("|")
       : "none";
     if (seen === this._seen) return;
     this._seen = seen;
@@ -830,6 +834,7 @@ class RsmConnectionCard extends RsmCard {
     { name: "history", selector: { boolean: {} } },
     { name: "save_data", selector: { boolean: {} } },
     { name: "restart", selector: { boolean: {} } },
+    { name: "updates", selector: { boolean: {} } },
     { name: "warning", default: true, selector: { boolean: {} } },
   ];
   getCardSize() {
@@ -840,6 +845,7 @@ class RsmConnectionCard extends RsmCard {
     return h("ha-card", {}, this.header(site), this.connection(site),
       !history && this._config.timeline !== false && timeline(this._hass, site.online.entity_id),
       this._config.restart && this.restart(site),
+      this._config.updates && this.updates(site),
       history && this.history(site),
       this._config.save_data && this.saveData(site),
       this.warning());
@@ -848,6 +854,45 @@ class RsmConnectionCard extends RsmCard {
     this._history ||= document.createElement("rsm-history");
     this._history.follow(this._hass, site.online.attributes.config_entry_id);
     return this._history;
+  }
+  // What the remote site says it can update. Installing only if it allows it.
+  updates(site) {
+    const hass = this._hass;
+    const { role, updates = "off", updates_list: items = [] } = site.online.attributes;
+    if (role !== "main" || updates === "off") return null;
+    const admin = hass.user?.is_admin;
+    const online = site.online.state === "on";
+    const check = async (button) => {
+      this._checked = { at: null, busy: true };
+      button.disabled = true;
+      button.textContent = t(hass, "updatesChecking");
+      try {
+        await hass.callWS({ type: "site_link/check_updates", entry_id: site.online.attributes.config_entry_id });
+        // The sources answer in their own time. The list comes when something changes.
+        this._checked = { at: new Date() };
+      } catch (err) {
+        this._checked = { error: t(hass, `e_${err.code}`, { s: site.name }) };
+      }
+      this._seen = null;
+      this._update?.();
+    };
+    const note = this._checked?.error || (this._checked?.at && t(hass, "updatesChecked", { t: this._checked.at.toLocaleTimeString(hass.locale?.language, { hour: "2-digit", minute: "2-digit" }) }));
+    const row = (item) => h("li", { class: "upd-item" },
+      h("ha-icon", { icon: item.progress ? "mdi:progress-download" : "mdi:package-up" }),
+      h("div", { class: "what" },
+        h("div", {}, item.title),
+        h("div", { class: "sub" }, item.progress
+          ? t(hass, item.percent == null ? "updatesInstalling" : "updatesInstallingPct", { p: Math.round(item.percent) })
+          : `${item.installed || "?"} → ${item.latest || "?"}${updates === "install" && !item.install ? ` · ${t(hass, "updatesThere", { s: site.name })}` : ""}`),
+        item.url && h("a", { href: item.url, target: "_blank", rel: "noopener noreferrer", class: "sub" }, t(hass, "updatesNotes"))),
+      updates === "install" && admin && !item.progress && item.install && h("button", { class: "act", disabled: !online,
+        "aria-label": t(hass, "updatesInstallOne", { n: item.title }), onclick: () => new UpdateDialog(hass, this.shadowRoot, site, item) }, t(hass, "updatesInstall")));
+    return h("div", { class: "upd" },
+      h("div", { class: "hist-top" }, h("h3", {}, t(hass, "updates")),
+        admin && h("button", { class: "act", "data-key": "check-updates", disabled: !online || this._checked?.busy, onclick: (e) => check(e.currentTarget) }, t(hass, this._checked?.busy ? "updatesChecking" : "updatesCheck"))),
+      note && h("p", { class: "sub", role: "status" }, note),
+      items.length ? h("ul", { class: "upd-list" }, items.map(row)) : h("p", { class: "sub" }, t(hass, "updatesNone")),
+      updates === "show" && h("p", { class: "sub" }, t(hass, "updatesShowOnly", { s: site.name })));
   }
   // Only on the main site, for administrators, when the remote site allows it.
   restart(site) {
@@ -921,6 +966,49 @@ class RestartDialog {
     this.dialog = h("dialog", { "aria-label": tx("restartTitle"), onclose: () => this.dialog.remove() },
       h("style", {}, EDITOR_STYLE),
       h("div", { class: "top" }, h("h2", {}, tx("restartTitle"))), error, form);
+    parent.append(this.dialog);
+    this.dialog.showModal();
+    (code || submit).focus();
+  }
+}
+
+// Install one update at a remote site. The remote site checks the setting and the code.
+class UpdateDialog {
+  constructor(hass, parent, site, item) {
+    const { updates_code: needsCode, config_entry_id: entryId } = site.online.attributes;
+    const tx = (key, values) => t(hass, key, { s: site.name, n: item.title, a: item.installed || "?", b: item.latest || "?", ...values });
+    const error = h("p", { class: "error", role: "alert" });
+    const backup = item.backup ? h("input", { type: "checkbox", id: "rsm-backup", checked: true }) : null;
+    const code = needsCode ? h("input", { id: "rsm-code", inputmode: "numeric", autocomplete: "one-time-code", maxlength: 7, required: true, pattern: "[0-9]{3} ?[0-9]{3}" }) : null;
+    const submit = h("button", { class: "act first", type: "submit" }, tx("updatesInstallGo"));
+    const form = h("form", { class: "body", onsubmit: async (event) => {
+      event.preventDefault();
+      error.textContent = "";
+      form.inert = true;
+      try {
+        await hass.callWS({ type: "site_link/install_update", entry_id: entryId, key: item.key, backup: backup ? backup.checked : false,
+          ...(code ? { code: code.value.replace(/\s/g, "") } : {}) });
+        this.dialog.close();
+      } catch (err) {
+        const key = { no_answer: "e_update_no_answer", manage_off: "e_restart_manage_off" }[err.code] || `e_${err.code}`;
+        const text = tx(key);
+        error.textContent = text.startsWith("e_") ? tx("e_update_other") : text;
+        if (code) { code.value = ""; code.focus(); }
+      } finally {
+        form.inert = false;
+      }
+    } },
+      h("p", {}, tx("updatesText")),
+      item.summary && h("p", { class: "summary" }, item.summary),
+      item.url && h("p", {}, h("a", { href: item.url, target: "_blank", rel: "noopener noreferrer" }, tx("updatesNotes"))),
+      backup && h("div", { class: "line" }, h("label", { class: "check" }, backup, tx("updatesBackup"))),
+      code && h("label", { for: "rsm-code" }, tx("codeLabel")),
+      code && h("div", { class: "line" }, code),
+      h("p", { class: "help" }, tx(needsCode ? "updatesCodeHelp" : "updatesNoCode")),
+      h("div", { class: "line end" }, h("button", { class: "act", type: "button", onclick: () => this.dialog.close() }, tx("cancel")), submit));
+    this.dialog = h("dialog", { "aria-label": tx("updatesTitle"), onclose: () => this.dialog.remove() },
+      h("style", {}, `${EDITOR_STYLE} a { color: var(--primary-color, #03a9f4); }`),
+      h("div", { class: "top" }, h("h2", {}, tx("updatesTitle"))), error, form);
     parent.append(this.dialog);
     this.dialog.showModal();
     (code || submit).focus();
@@ -1108,7 +1196,7 @@ class RsmStatusCard extends HTMLElement {
       .site > button, .marks button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; min-width: 32px; }
       .label { font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 12em; }
       .marks { display: inline-flex; align-items: center; gap: 2px; }
-      .ok { color: var(--success-color, #2e7d32); } .warn { color: var(--warning-color, #b26a00); } .bad { color: var(--error-color, #c62828); }
+      .ok { color: var(--success-color, #2e7d32); } .warn { color: var(--warning-color, #b26a00); } .bad { color: var(--error-color, #c62828); } .info { color: var(--primary-color, #03a9f4); }
       .home { color: var(--state-icon-color, var(--secondary-text-color)); }
       .count { font-size: 12px; font-weight: 600; } .note { padding: 12px 16px; }
     `), this._root);
@@ -1161,7 +1249,7 @@ class RsmStatusCard extends HTMLElement {
       site.warn = site.alerts.length > 0 || (site.kind !== "connected" && !(site.kind === "connecting" && site.online.state !== "off"));
     }
     const warning = sites.some((s) => s.warn);
-    const seen = [hass.language, warning, ...sites.flatMap((s) => [s.name, s.kind, s.online.attributes.icon, ...s.alerts.map((a) => a.id + a.state.state)])].join("|");
+    const seen = [hass.language, warning, ...sites.flatMap((s) => [s.name, s.kind, s.online.attributes.icon, s.online.attributes.update_count, ...s.alerts.map((a) => a.id + a.state.state)])].join("|");
     if (seen === this._seen) return;
     this._seen = seen;
     // In the dashboard editor the card stays visible, or it could not be found again.
@@ -1184,6 +1272,7 @@ class RsmStatusCard extends HTMLElement {
     const seen = site.kind !== "connected" && site.online.attributes.status !== "connecting" && site.online.last_changed;
     const label = `${site.name}: ${state}${seen ? ` · ${t(hass, "lastSeen", { t: ago(hass, site.online.last_changed) })}` : ""}`;
     const own = site.online.attributes.icon || "mdi:cabin-a-frame";
+    const updates = site.online.attributes.update_count || 0;
     const mark = (cls, mdi, text, onclick, count) =>
       h("button", { class: cls, title: text, "aria-label": text, onclick }, h("ha-icon", { icon: mdi }), count > 1 && h("span", { class: "count" }, String(count)));
     const groups = new Map();
@@ -1197,9 +1286,11 @@ class RsmStatusCard extends HTMLElement {
         h("ha-icon", { class: "home", icon: own }),
         this._config.names && h("span", { class: "label" }, site.name),
         h("ha-icon", { class: tone, icon })),
-      groups.size > 0 && h("span", { class: "marks" }, [...groups.values()].map((alerts) =>
+      (groups.size > 0 || updates > 0) && h("span", { class: "marks" }, [...groups.values()].map((alerts) =>
         mark("bad", ALERT_ICONS[alerts[0].state.attributes.device_class] || "mdi:alert-circle",
-          `${site.name}: ${alerts.map((a) => a.name).join(", ")}`, () => moreInfo(this, alerts[0].id), alerts.length))));
+          `${site.name}: ${alerts.map((a) => a.name).join(", ")}`, () => moreInfo(this, alerts[0].id), alerts.length)),
+        // Updates are news, not a warning: they never make a hidden card show.
+        updates > 0 && mark("info", "mdi:package-up", `${site.name}: ${t(hass, "updatesWaiting", { n: updates })}`, () => moreInfo(this, site.online.entity_id), updates)));
   }
 }
 TEXT.en.f_entities = "Sites (empty: all)";
@@ -1280,6 +1371,54 @@ TEXT.en.e_restart_other = "That didn't work. {s} was not restarted.";
 TEXT.sv.e_restart_other = "Det gick inte. {s} startades inte om.";
 TEXT.en.f_restart = "Allow restarting the remote site";
 TEXT.sv.f_restart = "Tillåt omstart av fjärrplatsen";
+TEXT.en.updates = "Updates";
+TEXT.sv.updates = "Uppdateringar";
+TEXT.en.updatesCheck = "Check for updates";
+TEXT.sv.updatesCheck = "Sök efter uppdateringar";
+TEXT.en.updatesChecking = "Checking…";
+TEXT.sv.updatesChecking = "Söker…";
+TEXT.en.updatesChecked = "Asked at {t}. New updates show here when they are found.";
+TEXT.sv.updatesChecked = "Frågade {t}. Nya uppdateringar visas här när de hittas.";
+TEXT.en.updatesNone = "Everything is up to date.";
+TEXT.sv.updatesNone = "Allt är uppdaterat.";
+TEXT.en.updatesWaiting = "updates waiting: {n}";
+TEXT.sv.updatesWaiting = "väntande uppdateringar: {n}";
+TEXT.en.updatesShowOnly = "{s} shows its updates, but they are installed there.";
+TEXT.sv.updatesShowOnly = "{s} visar sina uppdateringar, men de installeras där.";
+TEXT.en.updatesThere = "installed at {s}";
+TEXT.sv.updatesThere = "installeras på {s}";
+TEXT.en.updatesNotes = "Release notes";
+TEXT.sv.updatesNotes = "Versionsinformation";
+TEXT.en.updatesInstall = "Update…";
+TEXT.sv.updatesInstall = "Uppdatera…";
+TEXT.en.updatesInstallOne = "Update {n}";
+TEXT.sv.updatesInstallOne = "Uppdatera {n}";
+TEXT.en.updatesInstalling = "Installing…";
+TEXT.sv.updatesInstalling = "Installerar…";
+TEXT.en.updatesInstallingPct = "Installing, {p} %";
+TEXT.sv.updatesInstallingPct = "Installerar, {p} %";
+TEXT.en.updatesTitle = "Update {n} at {s}?";
+TEXT.sv.updatesTitle = "Uppdatera {n} på {s}?";
+TEXT.en.updatesText = "From {a} to {b}. Some updates restart {s}, which is then gone for a while.";
+TEXT.sv.updatesText = "Från {a} till {b}. Vissa uppdateringar startar om {s}, som då är borta en stund.";
+TEXT.en.updatesBackup = "Make a backup first";
+TEXT.sv.updatesBackup = "Gör en säkerhetskopia först";
+TEXT.en.updatesInstallGo = "Update";
+TEXT.sv.updatesInstallGo = "Uppdatera";
+TEXT.en.updatesCodeHelp = "{s} checks the code, and that the update is still waiting.";
+TEXT.sv.updatesCodeHelp = "{s} kontrollerar koden och att uppdateringen fortfarande väntar.";
+TEXT.en.updatesNoCode = "{s} asks for no code for updates.";
+TEXT.sv.updatesNoCode = "{s} kräver ingen kod för uppdateringar.";
+TEXT.en.e_updates_off = "{s} doesn't allow this. It is turned on at {s}.";
+TEXT.sv.e_updates_off = "{s} tillåter inte det här. Det slås på hos {s}.";
+TEXT.en.e_no_update = "That update is no longer waiting, or is already being installed.";
+TEXT.sv.e_no_update = "Den uppdateringen väntar inte längre, eller installeras redan.";
+TEXT.en.e_update_no_answer = "No answer. The update may have started anyway. Check the list before you try again.";
+TEXT.sv.e_update_no_answer = "Inget svar. Uppdateringen kanske startade ändå. Titta i listan innan du försöker igen.";
+TEXT.en.e_update_other = "That didn't work. Nothing was installed.";
+TEXT.sv.e_update_other = "Det gick inte. Inget installerades.";
+TEXT.en.f_updates = "Show updates at the remote site";
+TEXT.sv.f_updates = "Visa uppdateringar på fjärrplatsen";
 TEXT.en.isOn = "On";
 TEXT.sv.isOn = "På";
 TEXT.en.isOff = "Off";
@@ -1336,7 +1475,7 @@ class RsmPanel extends HTMLElement {
   _test(id) {
     if (!this._tests.has(id)) {
       const card = document.createElement("rsm-connection-card");
-      card.setConfig({ entity: id, history: true, save_data: true, restart: true, warning: false, name: t(this._hass, "connectionTo", { s: readSite(this._hass, id)?.name }) });
+      card.setConfig({ entity: id, history: true, save_data: true, restart: true, updates: true, warning: false, name: t(this._hass, "connectionTo", { s: readSite(this._hass, id)?.name }) });
       this._tests.set(id, card);
     }
     const card = this._tests.get(id);
