@@ -2,7 +2,7 @@
 
 Follow a remote Home Assistant (a cabin, a boat, a caravan) from your main one, and control the lights, switches and plugs you approve.
 
-> **Version 1.1.0.** Don't rely on it for alarms, heating or frost protection.
+> **Version 1.2.0.** Don't rely on it for alarms, heating or frost protection.
 
 Only the main site must be reachable, for example through Nabu Casa. The remote site connects out over port 443, so it needs no open ports, VPN or subscription.
 
@@ -314,7 +314,22 @@ A remote site can share still pictures from its cameras.
 - When the site is offline you see the last picture, with the time it was taken. Pictures are kept in memory only, and are gone after a restart of the main site.
 - **Cameras can only be added at the remote site**, not with a code from the main site. They can be removed from both. Every picture sent is noted in the activity log of the remote site.
 
-**On mobile data:** turn on the switch *Save data* at the remote site. Pictures are then 640 pixels wide, usually 20 to 60 kB, at least 30 seconds apart, and other cards get a new one at most every hour. If the site has both broadband and 4G, let an automation there do it:
+**On mobile data:** turn on the switch *Save data* at the remote site. Pictures are then 640 pixels wide, usually 20 to 60 kB, at least 30 seconds apart, and other cards get a new one at most every hour. The switch is also on the status page, under **Show status**. The main site's status page shows if it is on, but can't change it.
+
+### Save data automatically
+
+![The remote site's settings: choose an entity, then the state in which data is saved](docs/save-data-auto.png)
+
+Save data can follow an entity at the remote site, for example while the door is locked or the garage door is closed, when nobody is there to look. On the remote site: Settings > Devices & services > Remote Site Monitor > Configure > **Save data automatically**. Choose the entity, then the state.
+
+- Save data is turned on when the entity comes into that state, and off when it leaves it. When the rule is saved, it follows the entity's state at once.
+- The switch still works by hand. What you set holds until the entity changes again.
+- *Unavailable* and *unknown* change nothing.
+- The status page says which entity it follows.
+- The main site sees when Save data is on. If it follows a lock, the main site can tell when the door is locked.
+- Leave the entity empty to stop.
+
+For a rule of more than one entity, use an automation instead. If the site has both broadband and 4G:
 
 ```yaml
 triggers:
@@ -335,7 +350,27 @@ Live video is not supported.
 
 ![A test that works, and a test that shows what is wrong](docs/status.png)
 
-The test has a card of its own, `rsm-connection-card`. The status page shows it for every site. **Hide connection test** hides it in the browser you use.
+The test has a card of its own, `rsm-connection-card`. On the status page, **Show status** shows it for every site, with the connection history and Save data. The switch is remembered in the browser you use.
+
+```yaml
+type: custom:rsm-connection-card
+entity: binary_sensor.rsm_cabin_online
+history: true      # the connection history instead of the 24-hour strip
+save_data: true    # Save data: a switch on the remote site, the setting on the main site
+```
+
+### Connection history
+
+![The status page with Show status on: the connection test, the history and Save data. The history in this picture is made up.](docs/status-page.png)
+
+![The same history over 30 days and 12 months. Made up for the picture.](docs/history-ranges.png)
+
+Each bar shows how much of an hour, a day or a month the connection was up: green connected, amber paused, red offline. Hover over a bar for the times. Below the bars: how much of the known time it was connected, and how often it dropped.
+
+- Both sites keep their own history, per hour for 31 days and per day for 400 days. It is kept by the integration, not by the recorder, so it lasts longer than Home Assistant's own history.
+- Time when Home Assistant was not running is not counted. It shows as grey, *unknown*, not as offline.
+- The history starts when you install this version. A new site shows mostly grey at first.
+- It is removed with the site. In automations, use the websocket command `site_link/history`.
 
 - **Live** means that the other site was heard from in the last 80 seconds. They talk at least every 30 seconds. The text counts the seconds while you watch.
 - **Last seen** is kept when Home Assistant restarts. After a power cut it can be up to 15 minutes too old.

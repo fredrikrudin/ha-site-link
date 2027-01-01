@@ -20,7 +20,9 @@ from .const import (
     STARTUP_GRACE,
 )
 from .frontend import async_register_frontend, async_remove_frontend
+from .history import StatusLog, async_remove_history
 from .hub import Site, async_get_hub
+from .saver import AutoSaver
 from .services import async_register_services
 from .state import LinkState
 from .websocket import async_register_commands
@@ -47,6 +49,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: SiteLinkConfigEntry) -> 
     )
     hub.follow_seen(entry.entry_id, link)
     entry.runtime_data = link
+    link.history = StatusLog(hass, entry.entry_id, link)
+    await link.history.async_load()
+    link.history.start()
+    entry.async_on_unload(link.history.stop)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_options_changed))
     entry.async_on_unload(async_call_later(hass, STARTUP_GRACE, link.end_grace))
@@ -63,8 +69,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: SiteLinkConfigEntry) -> 
             hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, stop)
         )
     else:
+        saver = AutoSaver(hass, entry)
+        entry.async_on_unload(saver.stop)
+        entry.async_on_unload(
+            entry.add_update_listener(lambda _hass, _entry: _async_saver(saver))
+        )
         entry.async_create_background_task(hass, link.run(), f"site_link {entry.title}")
     return True
+
+
+async def _async_saver(saver: AutoSaver) -> None:
+    saver.update()
 
 
 async def _async_options_changed(
@@ -92,6 +107,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: SiteLinkConfigEntry) ->
         ir.async_delete_issue(hass, DOMAIN, f"{key}_{entry.entry_id}")
     hub = await async_get_hub(hass)
     hub.forget_seen(entry.entry_id)
+    await async_remove_history(hass, entry.entry_id)
     if entry.data[CONF_ROLE] == ROLE_REMOTE:
         await async_say_goodbye(hass, hub, entry.data)
     if not hass.config_entries.async_entries(DOMAIN):

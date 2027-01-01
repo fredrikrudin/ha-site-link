@@ -25,7 +25,7 @@ from PIL import Image
 REPO = Path(__file__).resolve().parent.parent
 CLIENT_ID = "http://e2e.local/"
 DEVICES = """
-input_boolean: {lamp: {}, plug: {}, pump: {}}
+input_boolean: {lamp: {}, plug: {}, pump: {}, door: {}}
 input_number: {lamp: {min: 0, max: 255, initial: 200}}
 template:
   - light:
@@ -61,6 +61,12 @@ template:
       - name: Not shared
         default_entity_id: sensor.private
         state: "secret-value"
+  - lock:
+      - name: Front door
+        default_entity_id: lock.front_door
+        state: "{{ 'locked' if is_state('input_boolean.door', 'on') else 'unlocked' }}"
+        lock: {action: input_boolean.turn_on, target: {entity_id: input_boolean.door}}
+        unlock: {action: input_boolean.turn_off, target: {entity_id: input_boolean.door}}
   - binary_sensor:
       - name: Water leak
         default_entity_id: binary_sensor.leak
@@ -244,6 +250,88 @@ async def run(base: Path) -> None:
             raise
         finally:
             await asyncio.gather(main.stop(), remote.stop())
+
+
+async def check_saver(main: Server, remote: Server) -> None:
+    """Save data follows a lock, and a change by hand holds until the next change."""
+    saver = "switch.rsm_home_save_data"
+    entry = (await remote.entries())[0]["entry_id"]
+
+    async def options(*steps: dict) -> dict:
+        step = await remote.api(
+            "POST", "config/config_entries/options/flow", {"handler": entry}
+        )
+        for data in steps:
+            step = await remote.api(
+                "POST", f"config/config_entries/options/flow/{step['flow_id']}", data
+            )
+        return step
+
+    step = await options(
+        {"next_step_id": "save_data"},
+        {"save_data_entity": "lock.front_door"},
+    )
+    assert step["step_id"] == "save_data_state", step
+    assert step["description_placeholders"]["entity"] == "Front door", step
+    step = await remote.api(
+        "POST", f"config/config_entries/options/flow/{step['flow_id']}",
+        {"save_data_state": "locked"},
+    )  # fmt: skip
+    assert step["type"] == "create_entry", step
+    assert await remote.state(saver) == "off"
+
+    await call(remote, "lock/lock", entity_id="lock.front_door")
+    await remote.wait_state(saver, "on", 5)
+    online = await remote.api("GET", "states/binary_sensor.rsm_home_online")
+    assert online["attributes"]["save_data_auto"] == ["lock.front_door", "locked"]
+    for _ in range(50):
+        main_online = await main.api("GET", "states/binary_sensor.rsm_cabin_online")
+        if main_online["attributes"]["saving"] is True:
+            break
+        await asyncio.sleep(0.2)
+    assert main_online["attributes"]["saving"] is True
+    await call(remote, "switch/turn_off", entity_id=saver)
+    await asyncio.sleep(1)
+    assert await remote.state(saver) == "off"  # by hand, until the next change
+    await call(remote, "lock/unlock", entity_id="lock.front_door")
+    await asyncio.sleep(1)
+    assert await remote.state(saver) == "off"
+    await call(remote, "lock/lock", entity_id="lock.front_door")
+    await remote.wait_state(saver, "on", 5)
+    await call(remote, "lock/unlock", entity_id="lock.front_door")
+    await remote.wait_state(saver, "off", 5)
+
+    step = await options({"next_step_id": "save_data"}, {})
+    assert step["type"] == "create_entry", step
+    await call(remote, "lock/lock", entity_id="lock.front_door")
+    await asyncio.sleep(1)
+    assert await remote.state(saver) == "off"
+    online = await remote.api("GET", "states/binary_sensor.rsm_home_online")
+    assert "save_data_auto" not in online["attributes"]
+    print("ok  save data follows a lock, a change by hand holds, and it can be stopped")
+
+
+async def history(server: Server) -> tuple[list[int], dict]:
+    entry = (await server.entries())[0]["entry_id"]
+    data = await server.ws_command("site_link/history", entry_id=entry)
+    total = [sum(row[i] for row in data["hours"]) for i in range(1, 5)]
+    return total, data
+
+
+async def check_history(main: Server, remote: Server) -> None:
+    """Time is counted per state, drops are counted, and it survives a restart."""
+    (on, paused, off, drops), data = await history(main)
+    assert on > 60 and off > 0 and drops >= 2, (on, paused, off, drops)
+    days = [sum(row[i] for row in data["days"]) for i in range(1, 5)]
+    assert days == [on, paused, off, drops], (days, on, paused, off, drops)
+    assert (main.dir / ".storage").joinpath(
+        f"site_link.history.{(await main.entries())[0]['entry_id']}"
+    ).stat().st_mode & 0o77 == 0
+    (r_on, *_), _data = await history(remote)
+    assert r_on > 60, r_on
+    print(
+        f"ok  history kept over a restart: {on} s connected, {off} s offline, {drops} drops"
+    )
 
 
 async def call(server: Server, action: str, **data) -> int:
@@ -600,6 +688,8 @@ async def check_camera(main: Server, remote: Server) -> None:
         == 200
     )
     await asyncio.sleep(6)
+    saving = await main.api("GET", "states/binary_sensor.rsm_cabin_online")
+    assert saving["attributes"]["saving"] is True, saving["attributes"]
     assert (await picture(new=True))["problem"] == "too_soon"
     await asyncio.sleep(25)
     assert (await picture(new=True))["problem"] is None
@@ -823,6 +913,7 @@ async def scenario(main: Server, remote: Server) -> None:
     await check_sharing(main, remote)
     await check_manage(main, remote)
     await check_camera(main, remote)
+    await check_saver(main, remote)
     await check_status(main, remote, online)
     await check_reconnect(main, remote, online)
 
@@ -845,6 +936,8 @@ async def scenario(main: Server, remote: Server) -> None:
     await main.start()
     took = await main.wait_state(online, "on", 60)
     print(f"ok  main restarted, remote came back {took:.1f} s after the start")
+
+    await check_history(main, remote)
 
     entry = (await remote.entries())[0]["entry_id"]
     async with remote.http.post(

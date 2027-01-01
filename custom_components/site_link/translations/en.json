@@ -204,7 +204,8 @@
         "title": "Change settings",
         "menu_options": {
           "share": "What “{name}” can see and control",
-          "approver": "Changes from “{name}”, with a code"
+          "approver": "Changes from “{name}”, with a code",
+          "save_data": "Save data automatically, for example when the door is locked"
         }
       },
       "site": {
@@ -234,6 +235,20 @@
         "data": {
           "approver": "Whose code to accept",
           "code": "Code from the app, to test it now"
+        }
+      },
+      "save_data": {
+        "title": "Save data automatically",
+        "description": "Save data sends smaller pictures, less often. It suits a site on 4G.\n\nChoose an entity, such as a door lock or a garage door. You then choose in which state data is saved, for example Locked or Closed. Save data is turned on when the entity comes into that state, and off when it leaves it. You can still use the switch by hand until the next change.\n\n{name} sees when Save data is on. If it follows a lock, {name} can tell when the door is locked.\n\nLeave empty to stop.",
+        "data": {
+          "save_data_entity": "Entity"
+        }
+      },
+      "save_data_state": {
+        "title": "When should data be saved?",
+        "description": "Save data is on while **{entity}** is in this state.",
+        "data": {
+          "save_data_state": "State"
         }
       }
     },

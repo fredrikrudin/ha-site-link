@@ -12,7 +12,14 @@ from homeassistant.const import ATTR_CONFIG_ENTRY_ID, CONF_ICON, MATCH_ALL
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import CONF_CONTROL, CONF_ROLE, CONF_SHARE, DEFAULT_ICON
+from .const import (
+    CONF_CONTROL,
+    CONF_ROLE,
+    CONF_SAVE_DATA_ENTITY,
+    CONF_SAVE_DATA_STATE,
+    CONF_SHARE,
+    DEFAULT_ICON,
+)
 from .entity import LinkEntity
 from .hub import Site
 from .mirror import MirrorEntity
@@ -72,10 +79,15 @@ class OnlineSensor(LinkEntity, BinarySensorEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return what the cards and the status page need to know."""
         if isinstance(self.link, Site):
-            extra: dict[str, Any] = {"manage": self.link.can_manage}
+            extra: dict[str, Any] = {
+                "manage": self.link.can_manage,
+                "saving": self.link.saving,
+            }
         else:
             options = self._entry.options
             extra = {key: options.get(key, []) for key in (CONF_SHARE, CONF_CONTROL)}
+            if rule := options.get(CONF_SAVE_DATA_ENTITY):
+                extra["save_data_auto"] = [rule, options.get(CONF_SAVE_DATA_STATE)]
         return {
             **self._info,
             **extra,

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from enum import StrEnum
+from typing import Any
 
 from homeassistant.core import CALLBACK_TYPE, callback
 from homeassistant.util import dt as dt_util
@@ -42,6 +43,7 @@ class LinkState:
         self.closed = False
         self.save_seen: Callable[[datetime], None] = lambda _seen: None
         self._seen_saved: datetime | None = None
+        self.history: Any = None  # the StatusLog, set up with the entry
 
     @callback
     def add_listener(self, listener: CALLBACK_TYPE) -> Callable[[], None]:

@@ -36,6 +36,8 @@ from homeassistant.helpers.selector import (
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
+    StateSelector,
+    StateSelectorConfig,
 )
 from homeassistant.util import dt as dt_util
 
@@ -55,6 +57,8 @@ from .const import (
     CONF_CONTROL,
     CONF_PEER_KEY,
     CONF_ROLE,
+    CONF_SAVE_DATA_ENTITY,
+    CONF_SAVE_DATA_STATE,
     CONF_SHARE,
     CONTROL_DOMAINS,
     DEFAULT_ICON,
@@ -213,7 +217,11 @@ class ShareOptionsFlow(OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Choose what to change."""
-        return self.async_show_menu(step_id="init", menu_options=["share", "approver"])
+        return self.async_show_menu(
+            step_id="init",
+            menu_options=["share", "approver", "save_data"],
+            description_placeholders={"name": self.config_entry.title},
+        )
 
     async def async_step_share(
         self, user_input: dict[str, Any] | None = None
@@ -248,6 +256,73 @@ class ShareOptionsFlow(OptionsFlow):
             data_schema=schema,
             errors=errors,
             description_placeholders={"name": self.config_entry.title},
+        )
+
+    _saver_entity: str = ""
+
+    async def async_step_save_data(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Choose what turns Save data on, such as a lock or a garage door."""
+        options = self.config_entry.options
+        if user_input is not None:
+            entity = user_input.get(CONF_SAVE_DATA_ENTITY)
+            if not entity:
+                cleared = {
+                    k: v
+                    for k, v in options.items()
+                    if k not in (CONF_SAVE_DATA_ENTITY, CONF_SAVE_DATA_STATE)
+                }
+                return self.async_create_entry(data=cleared)
+            self._saver_entity = entity
+            return await self.async_step_save_data_state()
+        schema = vol.Schema(
+            {
+                vol.Optional(
+                    CONF_SAVE_DATA_ENTITY,
+                    description={"suggested_value": options.get(CONF_SAVE_DATA_ENTITY)},
+                ): EntitySelector(EntitySelectorConfig())
+            }
+        )
+        return self.async_show_form(
+            step_id="save_data",
+            data_schema=schema,
+            description_placeholders={"name": self.config_entry.title},
+        )
+
+    async def async_step_save_data_state(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Choose the state in which data is saved."""
+        options = self.config_entry.options
+        entity = self._saver_entity
+        if user_input is not None:
+            return self.async_create_entry(
+                data={
+                    **options,
+                    CONF_SAVE_DATA_ENTITY: entity,
+                    CONF_SAVE_DATA_STATE: str(user_input[CONF_SAVE_DATA_STATE]),
+                }
+            )
+        same = options.get(CONF_SAVE_DATA_ENTITY) == entity
+        state = self.hass.states.get(entity)
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    CONF_SAVE_DATA_STATE,
+                    default=options.get(CONF_SAVE_DATA_STATE)
+                    if same
+                    else vol.UNDEFINED,
+                ): StateSelector(StateSelectorConfig(entity_id=entity))
+            }
+        )
+        return self.async_show_form(
+            step_id="save_data_state",
+            data_schema=schema,
+            description_placeholders={
+                "name": self.config_entry.title,
+                "entity": state.name if state else entity,
+            },
         )
 
 

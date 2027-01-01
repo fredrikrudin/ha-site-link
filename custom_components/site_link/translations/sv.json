@@ -204,7 +204,8 @@
         "title": "Ändra inställningar",
         "menu_options": {
           "share": "Vad ”{name}” kan se och styra",
-          "approver": "Ändringar från ”{name}”, med kod"
+          "approver": "Ändringar från ”{name}”, med kod",
+          "save_data": "Spara data automatiskt, till exempel när dörren är låst"
         }
       },
       "site": {
@@ -234,6 +235,20 @@
         "data": {
           "approver": "Vems kod som godtas",
           "code": "Kod från appen, för att testa den nu"
+        }
+      },
+      "save_data": {
+        "title": "Spara data automatiskt",
+        "description": "Spara data skickar mindre bilder, mer sällan. Det passar en plats med 4G.\n\nVälj en entitet, till exempel ett dörrlås eller en garageport. Sedan väljer du i vilket läge data sparas, till exempel Låst eller Stängd. Spara data slås på när entiteten hamnar i det läget och av när den lämnar det. Du kan fortfarande använda brytaren för hand fram till nästa ändring.\n\n{name} ser när Spara data är på. Följer den ett lås kan {name} se när dörren är låst.\n\nLämna tomt för att sluta.",
+        "data": {
+          "save_data_entity": "Entitet"
+        }
+      },
+      "save_data_state": {
+        "title": "När ska data sparas?",
+        "description": "Spara data är på medan **{entity}** är i det här läget.",
+        "data": {
+          "save_data_state": "Läge"
         }
       }
     },

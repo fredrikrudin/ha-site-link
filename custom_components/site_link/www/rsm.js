@@ -18,7 +18,7 @@ const TEXT = {
     c_too_soon: "Wait a little before the next picture.", c_no_picture: "The camera gave no picture.", c_offline: "Offline. This is the last picture.", c_no_answer: "No answer in time.", c_other: "The picture could not be fetched.",
     cameraLocal: "Cameras can only be added at {s} itself.",
     live: "Live", seen: "seen {t}", lastSeen: "last seen {t}", secs: "{n} s ago", stale: "No news", never: "never seen",
-    connectionTo: "Connection to {s}", hideTest: "Hide connection test", showTest: "Show connection test",
+    connectionTo: "Connection to {s}",
     l_seen: "Last seen", l_latency: "Response time", test: "Test connection", testing: "Testing…", testFailed: "The test could not be run.",
     allOk: "Everything works", notOk: "Something needs attention", tested: "Tested {t}",
     s_address: "The main site's address answers", s_identity: "It is your main site", s_pairing: "The pairing is valid",
@@ -75,7 +75,7 @@ const TEXT = {
     c_too_soon: "Vänta lite innan nästa bild.", c_no_picture: "Kameran gav ingen bild.", c_offline: "Offline. Det här är den senaste bilden.", c_no_answer: "Inget svar i tid.", c_other: "Bilden kunde inte hämtas.",
     cameraLocal: "Kameror kan bara läggas till på {s}.",
     live: "Live", seen: "sedd {t}", lastSeen: "senast sedd {t}", secs: "för {n} s sedan", stale: "Inget nytt", never: "aldrig sedd",
-    connectionTo: "Anslutning till {s}", hideTest: "Dölj anslutningstest", showTest: "Visa anslutningstest",
+    connectionTo: "Anslutning till {s}",
     l_seen: "Senast sedd", l_latency: "Svarstid", test: "Testa anslutningen", testing: "Testar…", testFailed: "Testet kunde inte köras.",
     allOk: "Allt fungerar", notOk: "Något behöver åtgärdas", tested: "Testad {t}",
     s_address: "Huvudplatsens adress svarar", s_identity: "Det är din huvudplats", s_pairing: "Parkopplingen gäller",
@@ -617,6 +617,19 @@ const STYLE = `
   .result ha-icon { flex: none; --mdc-icon-size: 20px; } .result .good ha-icon { color: var(--success-color, #2e7d32); } .result .bad ha-icon { color: var(--error-color, #c62828); }
   .mini { display: flex; align-items: center; padding-inline-end: 16px; gap: 12px; } .mini .head { flex: 1; min-width: 0; padding: 10px 0 10px 16px; }
   .chips { display: flex; gap: 14px; font-size: 14px; font-weight: 500; white-space: nowrap; } .chips .alert { color: var(--error-color, #c62828); }
+  rsm-history { display: block; } .hist { padding: 4px 16px 12px; } .hist h3 { margin: 0; flex: 1; }
+  .hist-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .tabs { display: inline-flex; border: 1px solid var(--divider-color, #e0e0e0); border-radius: 18px; overflow: hidden; }
+  .tab { min-height: 36px; min-width: 44px; padding: 0 12px; font-size: 13px; } .tab[aria-pressed="true"] { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); }
+  .chart svg { display: block; width: 100%; height: 72px; } .ticks { display: flex; gap: 2px; font-size: 11px; color: var(--secondary-text-color); margin-top: 2px; }
+  .ticks span { flex: 1 1 0; min-width: 0; overflow: visible; white-space: nowrap; }
+  .h-on { fill: var(--success-color, #2e7d32); background: var(--success-color, #2e7d32); } .h-paused { fill: var(--warning-color, #b26a00); background: var(--warning-color, #b26a00); }
+  .h-off { fill: var(--error-color, #c62828); background: var(--error-color, #c62828); } .h-track { fill: var(--secondary-background-color, #eee); background: var(--secondary-background-color, #eee); }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 4px; font-size: 12px; color: var(--secondary-text-color); }
+  .key { display: inline-flex; align-items: center; gap: 6px; } .key i { width: 10px; height: 10px; border-radius: 3px; }
+  .hist .sub { margin: 4px 0 0; }
+  .saver { border-top: 1px solid var(--divider-color, #e0e0e0); padding-top: 4px; } .saver .what { flex: 1; min-width: 0; } .saver ha-icon { flex: none; color: var(--secondary-text-color); }
+  .saver .value { font-weight: 500; }
   @media (prefers-reduced-motion: reduce) { .dot { animation: none; } .switch::before, .switch::after { transition: none; } }
 `;
 
@@ -663,7 +676,7 @@ class RsmCard extends HTMLElement {
     const hide = this._config.hide || [];
     if (site) for (const key of ["controls", "readings", "cameras"]) site[key] = site[key].filter((i) => !hide.includes(i.id));
     const seen = site
-      ? [this._hass.language, site.name, site.online.state, site.online.attributes.status, site.online.attributes.next_attempt, ...[...site.controls, ...site.readings, ...site.cameras, ...site.details].flatMap((i) => [i.id, i.name, i.state.last_updated, i.state.state])].join("|")
+      ? [this._hass.language, site.name, site.online.state, site.online.attributes.status, site.online.attributes.next_attempt, site.online.attributes.saving, JSON.stringify(site.online.attributes.save_data_auto ?? null), ...[...site.controls, ...site.readings, ...site.cameras, ...site.details].flatMap((i) => [i.id, i.name, i.state.last_updated, i.state.state])].join("|")
       : "none";
     if (seen === this._seen) return;
     this._seen = seen;
@@ -812,14 +825,207 @@ class RsmSiteMiniCard extends RsmCard {
 
 class RsmConnectionCard extends RsmCard {
   fullStatus = true;
-  static extraFields = [{ name: "warning", default: true, selector: { boolean: {} } }];
+  static extraFields = [
+    { name: "history", selector: { boolean: {} } },
+    { name: "save_data", selector: { boolean: {} } },
+    { name: "warning", default: true, selector: { boolean: {} } },
+  ];
   getCardSize() {
-    return 3;
+    return this._config.history ? 6 : 3;
   }
   build(site) {
-    return h("ha-card", {}, this.header(site), this.connection(site), this._config.timeline !== false && timeline(this._hass, site.online.entity_id), this.warning());
+    const history = this._config.history;
+    return h("ha-card", {}, this.header(site), this.connection(site),
+      !history && this._config.timeline !== false && timeline(this._hass, site.online.entity_id),
+      history && this.history(site),
+      this._config.save_data && this.saveData(site),
+      this.warning());
+  }
+  history(site) {
+    this._history ||= document.createElement("rsm-history");
+    this._history.follow(this._hass, site.online.attributes.config_entry_id);
+    return this._history;
+  }
+  // On the remote site this is the setting. The main site can only show it.
+  saveData(site) {
+    const hass = this._hass;
+    const item = site.details.find((i) => hass.entities[i.id]?.translation_key === "save_data" || i.id.endsWith("_save_data"));
+    const main = site.online.attributes.role === "main";
+    const on = main ? site.online.attributes.saving === true : item?.state.state === "on";
+    if (!main && !item) return null;
+    const label = t(hass, "saveData");
+    const auto = !main && site.online.attributes.save_data_auto;
+    const follows = auto && hass.states[auto[0]];
+    const note = main ? t(hass, "saveDataMain", { s: site.name })
+      : follows ? t(hass, "saveDataAuto", { e: follows.attributes.friendly_name || auto[0], v: hass.formatEntityState(follows, auto[1]).toLocaleLowerCase(hass.language) })
+      : t(hass, "saveDataNote");
+    const end = main
+      ? h("span", { class: "value" }, t(hass, on ? "isOn" : "isOff"))
+      : h("button", { class: "switch", role: "switch", "aria-checked": String(on), "aria-label": label, "data-key": "save-data",
+          onclick: () => hass.callService("switch", on ? "turn_off" : "turn_on", { entity_id: item.id }).catch(() => {}) });
+    return h("div", { class: "rows saver" }, h("div", { class: "row" },
+      h("ha-icon", { icon: on ? "mdi:signal-4g" : "mdi:signal-cellular-outline" }),
+      h("div", { class: "what" }, h("div", {}, label), h("div", { class: "sub" }, note)),
+      end));
   }
 }
+
+// How long the connection was up: per hour, per day or per month, kept by the integration.
+const RANGES = { day: 24, month: 30, year: 12 };
+class RsmHistory extends HTMLElement {
+  constructor() {
+    super();
+    this._range = "day";
+    this._data = null;
+  }
+  follow(hass, entryId) {
+    this._hass = hass;
+    if (entryId !== this._entry) {
+      this._entry = entryId;
+      this._data = null;
+      this._load();
+    } else if (!this._drawn) this._draw();
+  }
+  connectedCallback() {
+    this._timer = setInterval(() => this._load(), 300000);
+    if (this._entry && this._data && Date.now() - this._loaded > 60000) this._load();
+  }
+  disconnectedCallback() {
+    clearInterval(this._timer);
+  }
+  async _load() {
+    if (!this._hass || !this._entry) return;
+    try {
+      this._data = await this._hass.callWS({ type: "site_link/history", entry_id: this._entry });
+      this._loaded = Date.now();
+    } catch {
+      this._data = { hours: [], days: [], now: Date.now() / 1000 };
+    }
+    this._draw();
+  }
+  // Each bar: [label, connected, paused, offline, drops, seconds in the period so far].
+  _bars() {
+    const { hours, days, now } = this._data;
+    const zone = this._hass.config.time_zone;
+    if (this._range === "day") {
+      const map = new Map(hours.map((r) => [r[0], r]));
+      const top = Math.floor(now / 3600) * 3600;
+      return Array.from({ length: 24 }, (_, i) => {
+        const at = top - (23 - i) * 3600;
+        const r = map.get(at) || [at, 0, 0, 0, 0];
+        return [at * 1000, r[1], r[2], r[3], r[4], Math.min(3600, now - at)];
+      });
+    }
+    const dayOf = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" });
+    const map = new Map(days.map((r) => [r[0], r]));
+    const today = dayOf.format(new Date(now * 1000));
+    const midnightAgo = (() => {
+      const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "numeric", minute: "numeric", second: "numeric", hourCycle: "h23" }).formatToParts(new Date(now * 1000)).map((x) => [x.type, x.value]));
+      return +p.hour * 3600 + +p.minute * 60 + +p.second;
+    })();
+    if (this._range === "month") {
+      return Array.from({ length: 30 }, (_, i) => {
+        const date = dayOf.format(new Date((now - (29 - i) * 86400) * 1000));
+        const r = map.get(date) || [date, 0, 0, 0, 0];
+        return [date, r[1], r[2], r[3], r[4], date === today ? midnightAgo : 86400];
+      });
+    }
+    const [y, m] = today.split("-").map(Number);
+    return Array.from({ length: 12 }, (_, i) => {
+      const d = new Date(Date.UTC(y, m - 1 - (11 - i), 1));
+      const key = d.toISOString().slice(0, 7);
+      const bar = [key, 0, 0, 0, 0, 0];
+      for (const [date, a, b, c, n] of days) if (date.startsWith(key)) { bar[1] += a; bar[2] += b; bar[3] += c; bar[4] += n; }
+      const length = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+      bar[5] = key === today.slice(0, 7) ? (Number(today.slice(8)) - 1) * 86400 + midnightAgo : length * 86400;
+      return bar;
+    });
+  }
+  _name(label) {
+    const hass = this._hass;
+    const lang = hass.locale?.language || hass.language;
+    const zone = hass.config.time_zone;
+    if (this._range === "day") {
+      const f = new Intl.DateTimeFormat(lang, { timeZone: zone, hour: "2-digit", minute: "2-digit" });
+      return `${f.format(label)}–${f.format(label + 3600000)}`;
+    }
+    if (this._range === "month") return new Intl.DateTimeFormat(lang, { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" }).format(new Date(`${label}T12:00:00Z`));
+    return new Intl.DateTimeFormat(lang, { timeZone: "UTC", month: "long", year: "numeric" }).format(new Date(`${label}-15T12:00:00Z`));
+  }
+  _tick(label) {
+    const hass = this._hass;
+    const lang = hass.locale?.language || hass.language;
+    if (this._range === "day") return new Intl.DateTimeFormat(lang, { timeZone: hass.config.time_zone, hour: "2-digit" }).format(label);
+    if (this._range === "month") return String(Number(label.slice(8)));
+    return new Intl.DateTimeFormat(lang, { timeZone: "UTC", month: "narrow" }).format(new Date(`${label}-15T12:00:00Z`));
+  }
+  _draw() {
+    const hass = this._hass;
+    if (!hass) return;
+    this._drawn = true;
+    const tabs = h("div", { class: "tabs", role: "group", "aria-label": t(hass, "history") }, Object.keys(RANGES).map((key) =>
+      h("button", { class: "tab", "aria-pressed": String(key === this._range), onclick: () => { this._range = key; this._draw(); this.querySelector(`[data-range="${key}"]`)?.focus(); }, "data-range": key }, t(hass, `r_${key}`))));
+    if (!this._data) {
+      this.replaceChildren(h("div", { class: "hist" }, h("div", { class: "hist-top" }, h("h3", {}, t(hass, "history")), tabs), h("p", { class: "sub" }, "…")));
+      return;
+    }
+    const bars = this._bars();
+    const sum = bars.reduce((acc, b) => acc.map((v, i) => v + b[i + 1]), [0, 0, 0, 0, 0]);
+    const known = sum[0] + sum[1] + sum[2];
+    const lang = hass.locale?.language || hass.language;
+    const pct = (v) => new Intl.NumberFormat(lang, { style: "percent", maximumFractionDigits: v > 0.999 && v < 1 ? 2 : 1 }).format(v);
+    const summary = known ? t(hass, "h_summary", { p: pct(sum[0] / known), n: sum[3] }) : t(hass, "h_none");
+    const unknown = Math.max(0, sum[4] - known);
+    const W = 300, H = 64, gap = this._range === "day" ? 2 : 3;
+    const bw = (W - gap * (bars.length - 1)) / bars.length;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    svg.setAttribute("preserveAspectRatio", "none");
+    svg.setAttribute("aria-hidden", "true");
+    const rect = (x, y, w, hh, cls, title) => {
+      const r = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+      Object.entries({ x, y, width: w, height: Math.max(0, hh), class: cls, rx: 1.5 }).forEach(([k, v]) => r.setAttribute(k, v));
+      if (title) { const tt = document.createElementNS("http://www.w3.org/2000/svg", "title"); tt.textContent = title; r.append(tt); }
+      svg.append(r);
+    };
+    bars.forEach((b, i) => {
+      const x = i * (bw + gap);
+      const full = this._range === "day" ? 3600 : this._range === "month" ? 86400 : b[5] || 1;
+      const parts = [[b[1], "h-on", "h_on"], [b[2], "h-paused", "h_paused"], [b[3], "h-off", "h_off"]];
+      const lines = parts.filter(([v]) => v > 0).map(([v, , key]) => `${t(hass, key)} ${dur(hass, v)}`);
+      const gone = Math.max(0, b[5] - b[1] - b[2] - b[3]);
+      if (gone > 60) lines.push(`${t(hass, "h_unknown")} ${dur(hass, gone)}`);
+      if (b[4]) lines.push(t(hass, "h_drops", { n: b[4] }));
+      const title = `${this._name(b[0])}\n${lines.join("\n") || t(hass, "h_unknown")}`;
+      rect(x, 0, bw, H, "h-track", title);
+      let y = H;
+      for (const [v, cls] of [...parts].reverse()) {
+        const hh = (v / full) * H;
+        if (hh <= 0) continue;
+        y -= hh;
+        rect(x, y, bw, Math.max(hh, 1), cls, title);
+      }
+    });
+    const ticks = h("div", { class: "ticks", "aria-hidden": "true" }, bars.map((b, i) => {
+      const every = this._range === "day" ? 6 : this._range === "month" ? 7 : 3;
+      return h("span", {}, (bars.length - 1 - i) % every === 0 ? this._tick(b[0]) : "");
+    }));
+    const keyOf = (cls, key) => h("span", { class: "key" }, h("i", { class: cls }), t(hass, key));
+    this.replaceChildren(h("div", { class: "hist" },
+      h("div", { class: "hist-top" }, h("h3", {}, t(hass, "history")), tabs),
+      h("div", { class: "chart", role: "img", "aria-label": `${t(hass, `r_${this._range}`)}: ${summary}` }, svg),
+      ticks,
+      h("div", { class: "legend" }, keyOf("h-on", "h_on"), keyOf("h-paused", "h_paused"), keyOf("h-off", "h_off"), keyOf("h-track", "h_unknown")),
+      h("p", { class: "sub" }, summary, unknown > 3600 && known ? ` · ${t(hass, "h_unknown").toLowerCase()} ${dur(hass, unknown)}` : "")));
+  }
+}
+const dur = (hass, seconds) => {
+  const s = Math.round(seconds);
+  if (s < 60) return t(hass, "d_s", { n: s });
+  if (s < 3600) return t(hass, "d_m", { n: Math.round(s / 60) });
+  if (s < 172800) return t(hass, "d_hm", { h: Math.floor(s / 3600), m: Math.round((s % 3600) / 60) });
+  return t(hass, "d_d", { n: Math.round(s / 86400) });
+};
 // Symbols only: is every site connected, and is anything alarming? Can hide while all is well.
 const ALERT_ICONS = {
   moisture: "mdi:water-alert", smoke: "mdi:smoke-detector-alert", gas: "mdi:gas-cylinder", carbon_monoxide: "mdi:molecule-co",
@@ -947,6 +1153,54 @@ TEXT.en.f_names = "Show names";
 TEXT.sv.f_names = "Visa namn";
 TEXT.en.d_status = "Symbols for every remote site. Can hide when all is OK.";
 TEXT.sv.d_status = "Symboler för alla fjärrplatser. Kan döljas när allt är OK.";
+TEXT.en.showStatus = "Show status";
+TEXT.sv.showStatus = "Visa status";
+TEXT.en.history = "Connection history";
+TEXT.sv.history = "Anslutningshistorik";
+TEXT.en.r_day = "24 h";
+TEXT.sv.r_day = "24 h";
+TEXT.en.r_month = "30 days";
+TEXT.sv.r_month = "30 dagar";
+TEXT.en.r_year = "12 months";
+TEXT.sv.r_year = "12 månader";
+TEXT.en.h_on = "Connected";
+TEXT.sv.h_on = "Ansluten";
+TEXT.en.h_paused = "Paused";
+TEXT.sv.h_paused = "Pausad";
+TEXT.en.h_off = "Offline";
+TEXT.sv.h_off = "Offline";
+TEXT.en.h_unknown = "Unknown";
+TEXT.sv.h_unknown = "Okänt";
+TEXT.en.h_drops = "Interruptions: {n}";
+TEXT.sv.h_drops = "Avbrott: {n}";
+TEXT.en.h_summary = "{p} connected · interruptions: {n}";
+TEXT.sv.h_summary = "{p} ansluten · avbrott: {n}";
+TEXT.en.h_none = "No history yet. It is kept from now on.";
+TEXT.sv.h_none = "Ingen historik än. Den sparas från och med nu.";
+TEXT.en.d_s = "{n} s";
+TEXT.sv.d_s = "{n} s";
+TEXT.en.d_m = "{n} min";
+TEXT.sv.d_m = "{n} min";
+TEXT.en.d_hm = "{h} h {m} min";
+TEXT.sv.d_hm = "{h} h {m} min";
+TEXT.en.d_d = "{n} days";
+TEXT.sv.d_d = "{n} dagar";
+TEXT.en.saveData = "Save data (4G)";
+TEXT.sv.saveData = "Spara data (4G)";
+TEXT.en.saveDataNote = "Smaller pictures, less often";
+TEXT.sv.saveDataNote = "Mindre bilder, mer sällan";
+TEXT.en.saveDataMain = "Set on {s}";
+TEXT.sv.saveDataMain = "Ställs in på {s}";
+TEXT.en.saveDataAuto = "Automatic: on while {e} is {v}";
+TEXT.sv.saveDataAuto = "Automatiskt: på medan {e} är {v}";
+TEXT.en.isOn = "On";
+TEXT.sv.isOn = "På";
+TEXT.en.isOff = "Off";
+TEXT.sv.isOff = "Av";
+TEXT.en.f_history = "Show the connection history";
+TEXT.sv.f_history = "Visa anslutningshistoriken";
+TEXT.en.f_save_data = "Show Save data (4G)";
+TEXT.sv.f_save_data = "Visa Spara data (4G)";
 TEXT.en.f_show = "Values to show";
 TEXT.sv.f_show = "Värden som visas";
 
@@ -961,7 +1215,9 @@ class RsmPanel extends HTMLElement {
     this._parts = new Map();
     this._tests = new Map();
     try {
-      this._showTests = localStorage.getItem("rsm-hide-tests") !== "1";
+      const saved = localStorage.getItem("rsm-show-status");
+      // Before 1.2 the page remembered the opposite: whether the test was hidden.
+      this._showTests = saved !== null ? saved === "1" : localStorage.getItem("rsm-hide-tests") !== "1";
     } catch {
       this._showTests = true;
     }
@@ -972,6 +1228,7 @@ class RsmPanel extends HTMLElement {
       .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 16px; } .bar h2 { flex: 1 1 200px; margin: 0; font-size: 22px; font-weight: 500; }
       .sites { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 16px; align-items: start; margin-bottom: 32px; }
       ul { list-style: none; margin: 0; padding: 0 16px 16px; } li { display: flex; gap: 12px; align-items: center; min-height: 40px; }
+      .act.show { gap: 10px; padding-inline-end: 8px; } .act.show .switch { width: 44px; height: 44px; pointer-events: none; }
     `), h("header", {}, this._menu, this._title), this._main);
   }
   set narrow(value) { this._menu.narrow = value; }
@@ -992,7 +1249,7 @@ class RsmPanel extends HTMLElement {
   _test(id) {
     if (!this._tests.has(id)) {
       const card = document.createElement("rsm-connection-card");
-      card.setConfig({ entity: id, timeline: false, warning: false, name: t(this._hass, "connectionTo", { s: readSite(this._hass, id)?.name }) });
+      card.setConfig({ entity: id, history: true, save_data: true, warning: false, name: t(this._hass, "connectionTo", { s: readSite(this._hass, id)?.name }) });
       this._tests.set(id, card);
     }
     const card = this._tests.get(id);
@@ -1002,7 +1259,7 @@ class RsmPanel extends HTMLElement {
   _toggleTests() {
     this._showTests = !this._showTests;
     try {
-      localStorage.setItem("rsm-hide-tests", this._showTests ? "0" : "1");
+      localStorage.setItem("rsm-show-status", this._showTests ? "1" : "0");
     } catch {
       // Without storage, the choice lasts until the page is closed.
     }
@@ -1027,7 +1284,8 @@ class RsmPanel extends HTMLElement {
       h("p", { class: "warn page" }, h("ha-icon", { icon: "mdi:alert-outline" }), h("span", {}, t(hass, "warn"))),
       h("div", { class: "bar" },
         h("h2", {}, main.length ? t(hass, "summary", { n: online, m: main.length }) : remote.length ? t(hass, "main") : t(hass, "noSites")),
-        main.length + remote.length > 0 && h("button", { class: "act", id: "tests", "aria-pressed": String(this._showTests), onclick: () => this._toggleTests() }, t(hass, this._showTests ? "hideTest" : "showTest")),
+        main.length + remote.length > 0 && h("button", { class: "act show", id: "tests", role: "switch", "aria-checked": String(this._showTests), onclick: () => this._toggleTests() },
+          h("span", {}, t(hass, "showStatus")), h("span", { class: "switch", "aria-hidden": "true", "aria-checked": String(this._showTests) })),
         h("button", { class: "act", onclick: () => go("/config/integrations/integration/site_link") }, t(hass, "manage")),
         h("button", { class: "act first", onclick: () => go("/config/integrations/dashboard/add?domain=site_link") }, t(hass, "add"))),
       ...(main.length ? [h("div", { class: "sites" }, main.flatMap((id) => withTest(id, this._cards.get(id))))] : []),
@@ -1068,7 +1326,7 @@ class RsmPanel extends HTMLElement {
   }
 }
 
-for (const [name, type] of [["rsm-site-card", RsmSiteCard], ["rsm-site-mini-card", RsmSiteMiniCard], ["rsm-connection-card", RsmConnectionCard], ["rsm-status-card", RsmStatusCard], ["rsm-live", RsmLive], ["rsm-picture", RsmPicture], ["rsm-connection", RsmConnection], ["rsm-panel", RsmPanel]])
+for (const [name, type] of [["rsm-site-card", RsmSiteCard], ["rsm-site-mini-card", RsmSiteMiniCard], ["rsm-connection-card", RsmConnectionCard], ["rsm-status-card", RsmStatusCard], ["rsm-history", RsmHistory], ["rsm-live", RsmLive], ["rsm-picture", RsmPicture], ["rsm-connection", RsmConnection], ["rsm-panel", RsmPanel]])
   if (!customElements.get(name)) customElements.define(name, type);
 
 window.customCards = window.customCards || [];

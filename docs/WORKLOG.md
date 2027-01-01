@@ -2,6 +2,28 @@
 
 What was done, why, and what is still unknown. Newest first.
 
+## 2027-01-01: 1.2.0
+
+**Changed**
+- The status page has a switch **Show status** instead of the button *Hide connection test*. A choice made before is kept.
+
+**Added**
+- Connection history: seconds connected, paused and offline, and drops, per hour (31 days) and per day (400 days), kept by each site in `.storage/site_link.history.<entry>` (private). Shown as bars over 24 hours, 30 days or 12 months on the status page, and on `rsm-connection-card` with `history: true`.
+- Save data on the status page and on `rsm-connection-card` with `save_data: true`: a switch on the remote site. The main site shows the setting, which it already got from the remote site.
+- Save data automatically: on the remote site, Save data follows an entity in a chosen state, such as a locked door or a closed garage door. Only changes are acted on, so the switch can still be used by hand.
+
+**Fixed**
+- The remote site's settings menu showed a translation error instead of the main site's name. The name was never passed to the menu.
+
+**Decided**
+- The history is kept by the integration and not read from the recorder, which by default keeps 10 days. Hours when Home Assistant was not running are shown as unknown, not offline: nobody knows.
+- Save data is set only on the remote site, as before. Letting the main site change it would be a new command from the main site, which by design needs the remote site's approval.
+- One entity and one state is enough for most sites. More complex rules are left to automations, as the README shows.
+
+**Tested**
+- `tests/e2e.py`: 40 steps, all passed. New: history over a restart, the main site sees Save data, and Save data follows a lock, holds a change by hand and can be stopped.
+- In the browser, Swedish and English: the status page with the switch on and off, the three ranges, Save data on both sites, and the settings steps.
+
 ## 2026-12-31: 1.1.0
 
 **Added**

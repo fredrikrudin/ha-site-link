@@ -190,6 +190,31 @@ def ws_subscribe_status(
 
 
 @websocket_api.websocket_command(
+    {vol.Required("type"): "site_link/history", vol.Required("entry_id"): str}
+)
+@callback
+def ws_history(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Return how long the connection was up, per hour and per day."""
+    try:
+        entry = _entry(hass, msg)
+    except ManageError as err:
+        connection.send_error(msg["id"], str(err), str(err))
+        return
+    online = er.async_get(hass).async_get_entity_id(
+        "binary_sensor", DOMAIN, f"{entry.entry_id}_online"
+    )
+    if not online or not connection.user.permissions.check_entity(online, POLICY_READ):
+        raise Unauthorized
+    link: LinkState = entry.runtime_data
+    if link.history is None:
+        connection.send_result(msg["id"], {"hours": [], "days": [], "now": 0})
+        return
+    connection.send_result(msg["id"], link.history.export())
+
+
+@websocket_api.websocket_command(
     {vol.Required("type"): "site_link/test", vol.Required("entry_id"): str}
 )
 @websocket_api.require_admin
@@ -246,6 +271,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_save,
         ws_remove,
         ws_subscribe_status,
+        ws_history,
         ws_test,
     ):
         websocket_api.async_register_command(hass, command)
